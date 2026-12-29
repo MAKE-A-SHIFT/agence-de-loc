@@ -287,7 +287,11 @@ const ADMIN_I18N = {
     dnit_preview_toggle: "Ver comprobantes del mes",
     dnit_no_tx: "No hay cobros registrados en este mes.",
     dnit_btn_receipt: "Recibo",
-    dnit_tx_count_suffix: "cobro(s)"
+    dnit_tx_count_suffix: "cobro(s)",
+    wa_check_confirm: "¿Enviar ahora el control diario por WhatsApp (API Meta) y las alertas GPS (2+ impagos)?",
+    wa_check_not_cfg: "Faltan las claves de Meta WhatsApp en Vercel (WHATSAPP_TOKEN y WHATSAPP_PHONE_NUMBER_ID).",
+    wa_check_done: "✅ Control enviado: {drivers} chofer(es) • {admins} alerta(s) admin GPS.",
+    wa_check_err: "Error al enviar el control WhatsApp."
   },
 
   fr: {
@@ -564,7 +568,11 @@ const ADMIN_I18N = {
     dnit_preview_toggle: "Voir les paiements du mois",
     dnit_no_tx: "Aucun encaissement enregistré ce mois-ci.",
     dnit_btn_receipt: "Reçu",
-    dnit_tx_count_suffix: "paiement(s)"
+    dnit_tx_count_suffix: "paiement(s)",
+    wa_check_confirm: "Envoyer maintenant le contrôle quotidien WhatsApp (API Meta) et les alertes GPS (2+ impayés) ?",
+    wa_check_not_cfg: "Clés Meta WhatsApp manquantes dans Vercel (WHATSAPP_TOKEN et WHATSAPP_PHONE_NUMBER_ID).",
+    wa_check_done: "✅ Contrôle envoyé : {drivers} chauffeur(s) • {admins} alerte(s) admin GPS.",
+    wa_check_err: "Erreur lors de l'envoi du contrôle WhatsApp."
   },
 
   en: {
@@ -841,6 +849,10 @@ const ADMIN_I18N = {
     dnit_preview_toggle: "View month's receipts",
     dnit_no_tx: "No payments recorded for this month.",
     dnit_btn_receipt: "Receipt",
-    dnit_tx_count_suffix: "payment(s)"
+    dnit_tx_count_suffix: "payment(s)",
+    wa_check_confirm: "Send the daily WhatsApp check-in (Meta API) and GPS alerts (2+ unpaid) now?",
+    wa_check_not_cfg: "Missing Meta WhatsApp env vars in Vercel (WHATSAPP_TOKEN & WHATSAPP_PHONE_NUMBER_ID).",
+    wa_check_done: "✅ Check-in sent: {drivers} driver(s) • {admins} admin GPS alert(s).",
+    wa_check_err: "Failed to trigger WhatsApp check-in."
   }
 };

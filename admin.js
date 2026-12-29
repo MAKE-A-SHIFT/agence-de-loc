@@ -2526,6 +2526,29 @@ function printDailyReceipt(rentalId, dateStr) {
   w.document.close();
 }
 
+async function triggerDailyWhatsAppCheck() {
+  if (!confirm(t("wa_check_confirm"))) return;
+  try {
+    const res = await fetch("/api/daily-check", {
+      method: "POST",
+      cache: "no-store",
+      headers: { "x-admin-pass": ADMIN_PASS }
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 503 && data?.error === "META_WHATSAPP_NOT_CONFIGURED") {
+      alert(t("wa_check_not_cfg"));
+      return;
+    }
+    if (!res.ok) {
+      alert(t("wa_check_err"));
+      return;
+    }
+    alert(t("wa_check_done", { drivers: data.sentDrivers || 0, admins: data.sentAdminAlerts || 0 }));
+  } catch {
+    alert(t("wa_check_err"));
+  }
+}
+
 // ==========================================================================
 // 14. INITIALIZATION & LIVE CROSS-DEVICE AUTO-SYNC
 // ==========================================================================
