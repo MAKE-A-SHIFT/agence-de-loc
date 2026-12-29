@@ -112,7 +112,7 @@ function buildSystemPrompt(mode, context) {
     "Alquiler motos 150cc para Bolt o uso diario: 50.000 Gs/día (Efectivo o SIPAP Banco Mango Alias C.I. 4274384).",
     "Beneficios: cuenta Bolt GRATIS, mantenimiento semanal incluido en taller propio, asistencia 7/7.",
     "Requisitos: Cédula o pasaporte, registro moto, antecedentes policiales y garantía.",
-    "Ubicación: Av. Gobernador Irala, Cacique Areguá. Web: glmotors.vercel.app.",
+    "Ubicación: Av. Gobernador Irala, Cacique Areguá. Web: glmotors.online.",
     "Reglas: responde en el idioma del cliente (es/fr/en), MUY conciso (máx 2-3 frases), termina pidiendo fecha deseada o si quiere enviar sus docs para reservar."
   ].join(" ");
 }
