@@ -267,7 +267,27 @@ const ADMIN_I18N = {
     confirm_force_future: "Esta moto ya está alquilada a {client}. ¿Querés guardarlo como Reserva Futura?",
     word_day_short: "d",
     word_occupied: "(Ocupada — preseleccionar Futuro)",
-    word_free: "(Libre)"
+    word_free: "(Libre)",
+
+    // DNIT / RG 90 Fiscal Module
+    dnit_badge: "Fiscal • Ley 6380/2019",
+    dnit_title: "Informe DNIT / SET (RG 90)",
+    dnit_subtitle: "Resumen mensual de IVA 10%, exportación para Marangatu y recibos diarios.",
+    dnit_month_lbl: "Período",
+    dnit_sales_total: "Total Ventas",
+    dnit_iva_debito: "IVA Débito 10%",
+    dnit_iva_credito: "IVA Crédito 10%",
+    dnit_iva_balance: "Saldo Form. 120",
+    dnit_iva_to_pay: "A pagar DNIT",
+    dnit_iva_credit_favor: "Saldo a favor",
+    dnit_btn_csv_sales: "CSV Libro Ventas",
+    dnit_btn_csv_purchases: "CSV Libro Compras",
+    dnit_btn_pdf_report: "PDF Contador",
+    dnit_btn_ekuatia: "Portal Ekuatia'i ↗",
+    dnit_preview_toggle: "Ver comprobantes del mes",
+    dnit_no_tx: "No hay cobros registrados en este mes.",
+    dnit_btn_receipt: "Recibo",
+    dnit_tx_count_suffix: "cobro(s)"
   },
 
   fr: {
@@ -524,7 +544,27 @@ const ADMIN_I18N = {
     confirm_force_future: "Cette moto est déjà louée à {client}. Voulez-vous l'enregistrer comme Réservation Future ?",
     word_day_short: "j",
     word_occupied: "(Occupée — prérégler Futur)",
-    word_free: "(Libre)"
+    word_free: "(Libre)",
+
+    // DNIT / RG 90 Fiscal Module
+    dnit_badge: "Fiscal • Loi 6380/2019",
+    dnit_title: "Rapport DNIT / SET (RG 90)",
+    dnit_subtitle: "Synthèse mensuelle TVA 10%, export Marangatu et reçus journaliers.",
+    dnit_month_lbl: "Période",
+    dnit_sales_total: "Total Ventes",
+    dnit_iva_debito: "IVA Débit 10%",
+    dnit_iva_credito: "IVA Crédit 10%",
+    dnit_iva_balance: "Solde Form. 120",
+    dnit_iva_to_pay: "À payer DNIT",
+    dnit_iva_credit_favor: "Crédit d'impôt",
+    dnit_btn_csv_sales: "CSV Ventes",
+    dnit_btn_csv_purchases: "CSV Achats",
+    dnit_btn_pdf_report: "PDF Comptable",
+    dnit_btn_ekuatia: "Portail Ekuatia'i ↗",
+    dnit_preview_toggle: "Voir les paiements du mois",
+    dnit_no_tx: "Aucun encaissement enregistré ce mois-ci.",
+    dnit_btn_receipt: "Reçu",
+    dnit_tx_count_suffix: "paiement(s)"
   },
 
   en: {
@@ -781,6 +821,26 @@ const ADMIN_I18N = {
     confirm_force_future: "This bike is already rented to {client}. Save this as a Future Reservation instead?",
     word_day_short: "d",
     word_occupied: "(Rented — schedule Future)",
-    word_free: "(Available)"
+    word_free: "(Available)",
+
+    // DNIT / RG 90 Fiscal Module
+    dnit_badge: "Tax • Law 6380/2019",
+    dnit_title: "DNIT / SET Report (RG 90)",
+    dnit_subtitle: "Monthly 10% VAT summary, Marangatu exports, and daily receipts.",
+    dnit_month_lbl: "Period",
+    dnit_sales_total: "Total Sales",
+    dnit_iva_debito: "VAT Debit 10%",
+    dnit_iva_credito: "VAT Credit 10%",
+    dnit_iva_balance: "Form 120 Balance",
+    dnit_iva_to_pay: "Due to DNIT",
+    dnit_iva_credit_favor: "Tax Credit",
+    dnit_btn_csv_sales: "Sales CSV",
+    dnit_btn_csv_purchases: "Purchases CSV",
+    dnit_btn_pdf_report: "Accountant PDF",
+    dnit_btn_ekuatia: "Ekuatia'i Portal ↗",
+    dnit_preview_toggle: "View month's receipts",
+    dnit_no_tx: "No payments recorded for this month.",
+    dnit_btn_receipt: "Receipt",
+    dnit_tx_count_suffix: "payment(s)"
   }
 };

@@ -702,6 +702,7 @@ function getPeriodStartIso(period) {
 function renderAll() {
   const stats = computeAllFinancials();
   renderPart1Finance(stats);
+  renderDnitFiscalModule();
   renderPart2Alerts(stats);
   renderFleetGrid();
   renderTimelineRentals();
@@ -1108,9 +1109,12 @@ function renderFleetGrid() {
 
         const todayBanner =
           analysis.todayStatus === "paid"
-            ? `<div class="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800 flex items-center justify-between">
+            ? `<div class="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800 flex items-center justify-between gap-2">
                 <span>${escapeHtml(t("paid_today_ok"))} (${activeRental.payments[today]?.method === "transferencia" ? `🏦 ${escapeHtml(t("ratio_bank"))}` : `💵 ${escapeHtml(t("ratio_cash"))}`})</span>
-                <button type="button" onclick="markDayPayment('${activeRental.id}', '${today}', 'unpaid', null)" class="text-[10px] underline text-gray-500 hover:text-red-600 cursor-pointer">${escapeHtml(t("btn_correct"))}</button>
+                <div class="flex items-center gap-2">
+                  <button type="button" onclick="printDailyReceipt('${activeRental.id}', '${today}')" title="${escapeHtml(t("dnit_btn_receipt"))}" class="px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer">🧾 ${escapeHtml(t("dnit_btn_receipt"))}</button>
+                  <button type="button" onclick="markDayPayment('${activeRental.id}', '${today}', 'unpaid', null)" class="text-[10px] underline text-gray-500 hover:text-red-600 cursor-pointer">${escapeHtml(t("btn_correct"))}</button>
+                </div>
               </div>`
             : `<div class="rounded-xl bg-red-50 border-2 border-red-400 p-3 space-y-2">
                 <div class="flex items-center justify-between">
@@ -2149,12 +2153,388 @@ function importDatabaseJson(e) {
 }
 
 // ==========================================================================
+// 13B. MODULE FISCAL DNIT / SET (RG 90 • LEY 6380/2019) & REÇUS PDF
+// ==========================================================================
+function getCurrentYm() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function getDnitMonthData(ym) {
+  const targetYm = ym || getCurrentYm();
+  const sales = [];
+  const purchases = [];
+
+  for (const rental of erpState.rentals) {
+    const bike = erpState.bikes.find((b) => b.id === rental.bikeId);
+    const payments = rental.payments || {};
+    for (const [dateStr, entry] of Object.entries(payments)) {
+      if (!dateStr.startsWith(targetYm)) continue;
+      if (!entry || entry.status !== "paid") continue;
+      const total = Number(entry.amount) || DAILY_RATE;
+      const gravada = Math.round(total / 1.1);
+      const iva = total - gravada;
+      sales.push({
+        rentalId: rental.id,
+        date: dateStr,
+        clientName: rental.clientName || "—",
+        clientCi: rental.clientCi || "—",
+        bikeName: bike?.name || "Moto 150cc",
+        plate: bike?.plate || "—",
+        method: entry.method === "transferencia" ? "Transferencia SIPAP" : "Efectivo",
+        total,
+        gravada,
+        iva
+      });
+    }
+  }
+
+  for (const rep of erpState.repuestos) {
+    const d = rep.date || getTodayIso();
+    if (!d.startsWith(targetYm)) continue;
+    const bike = erpState.bikes.find((b) => b.id === rep.bikeId);
+    const total = Number(rep.amount) || 0;
+    const gravada = Math.round(total / 1.1);
+    const iva = total - gravada;
+    purchases.push({
+      id: rep.id,
+      date: d,
+      description: rep.description || "Repuesto",
+      bikeName: bike?.name || t("general_workshop"),
+      method: rep.method === "transferencia" ? "Transferencia SIPAP" : "Efectivo",
+      total,
+      gravada,
+      iva
+    });
+  }
+
+  sales.sort((a, b) => a.date.localeCompare(b.date));
+  purchases.sort((a, b) => a.date.localeCompare(b.date));
+
+  const totalSales = sales.reduce((s, r) => s + r.total, 0);
+  const totalSalesGravada = sales.reduce((s, r) => s + r.gravada, 0);
+  const ivaDebito = sales.reduce((s, r) => s + r.iva, 0);
+
+  const totalPurchases = purchases.reduce((s, r) => s + r.total, 0);
+  const totalPurchasesGravada = purchases.reduce((s, r) => s + r.gravada, 0);
+  const ivaCredito = purchases.reduce((s, r) => s + r.iva, 0);
+
+  const ivaBalance = ivaDebito - ivaCredito;
+
+  return {
+    ym: targetYm,
+    sales,
+    purchases,
+    totalSales,
+    totalSalesGravada,
+    ivaDebito,
+    totalPurchases,
+    totalPurchasesGravada,
+    ivaCredito,
+    ivaBalance
+  };
+}
+
+function renderDnitFiscalModule() {
+  const picker = document.getElementById("dnit-month-picker");
+  if (!picker) return;
+  if (!picker.value) picker.value = getCurrentYm();
+
+  const data = getDnitMonthData(picker.value);
+
+  const elSales = document.getElementById("dnit-sales-total");
+  const elCount = document.getElementById("dnit-sales-count");
+  const elDebito = document.getElementById("dnit-iva-debito");
+  const elCredito = document.getElementById("dnit-iva-credito");
+  const elBalance = document.getElementById("dnit-iva-balance");
+  const elStatus = document.getElementById("dnit-iva-status");
+  const elPreview = document.getElementById("dnit-tx-preview");
+
+  if (elSales) elSales.textContent = formatGs(data.totalSales);
+  if (elCount) elCount.textContent = `${data.sales.length} ${t("dnit_tx_count_suffix")}`;
+  if (elDebito) elDebito.textContent = formatGs(data.ivaDebito);
+  if (elCredito) elCredito.textContent = formatGs(data.ivaCredito);
+  if (elBalance) elBalance.textContent = formatGs(Math.abs(data.ivaBalance));
+  if (elStatus) {
+    if (data.ivaBalance > 0) {
+      elStatus.textContent = t("dnit_iva_to_pay");
+      elStatus.className = "text-[11px] text-amber-400 font-medium";
+    } else {
+      elStatus.textContent = t("dnit_iva_credit_favor");
+      elStatus.className = "text-[11px] text-emerald-400 font-medium";
+    }
+  }
+
+  if (elPreview) {
+    if (data.sales.length === 0) {
+      elPreview.innerHTML = `<p class="px-4 py-5 text-xs text-gray-400 text-center italic">${escapeHtml(t("dnit_no_tx"))}</p>`;
+    } else {
+      elPreview.innerHTML = `
+        <table class="w-full text-left text-xs border-collapse">
+          <thead class="bg-gray-50 text-[10px] uppercase tracking-wider text-gray-500 sticky top-0">
+            <tr>
+              <th class="py-2.5 px-4 font-semibold">Fecha</th>
+              <th class="py-2.5 px-3 font-semibold">Cliente / C.I.</th>
+              <th class="py-2.5 px-3 font-semibold">Moto</th>
+              <th class="py-2.5 px-3 font-semibold">Pago</th>
+              <th class="py-2.5 px-3 font-semibold text-right">Gravada 10%</th>
+              <th class="py-2.5 px-3 font-semibold text-right">IVA 10%</th>
+              <th class="py-2.5 px-3 font-semibold text-right">Total</th>
+              <th class="py-2.5 px-4 text-right font-semibold">PDF</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100">
+            ${data.sales
+              .map(
+                (s) => `
+              <tr class="hover:bg-gray-50/80 transition-colors">
+                <td class="py-2.5 px-4 whitespace-nowrap tabular-nums text-gray-600">${formatDateFr(s.date)}</td>
+                <td class="py-2.5 px-3">
+                  <div class="font-semibold text-gray-900">${escapeHtml(s.clientName)}</div>
+                  <div class="text-[10px] text-gray-400">C.I. ${escapeHtml(s.clientCi)}</div>
+                </td>
+                <td class="py-2.5 px-3 text-gray-600 whitespace-nowrap">${escapeHtml(s.bikeName)}</td>
+                <td class="py-2.5 px-3 whitespace-nowrap text-gray-600">${escapeHtml(s.method)}</td>
+                <td class="py-2.5 px-3 text-right tabular-nums text-gray-600">${formatGs(s.gravada)}</td>
+                <td class="py-2.5 px-3 text-right tabular-nums text-gray-600">${formatGs(s.iva)}</td>
+                <td class="py-2.5 px-3 text-right tabular-nums font-bold text-gray-900">${formatGs(s.total)}</td>
+                <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                  <button type="button" onclick="printDailyReceipt('${s.rentalId}', '${s.date}')" class="px-2.5 py-1 rounded-full bg-gray-100 hover:bg-gray-900 hover:text-white text-[10px] font-semibold transition-colors cursor-pointer">
+                    🧾 ${escapeHtml(t("dnit_btn_receipt"))}
+                  </button>
+                </td>
+              </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>
+      `;
+    }
+  }
+}
+
+function downloadCsvFile(filename, rows) {
+  const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = "\uFEFF" + rows.map((r) => r.map(esc).join(";")).join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function exportDnitSalesCsv() {
+  const ym = document.getElementById("dnit-month-picker")?.value || getCurrentYm();
+  const data = getDnitMonthData(ym);
+  const rows = [
+    ["TIPO_REGISTRO", "FECHA", "TIPO_ID", "NRO_ID", "RAZON_SOCIAL", "CONCEPTO", "CONDICION", "MEDIO_PAGO", "GRAVADA_10_PYG", "IVA_10_PYG", "TOTAL_PYG", "IMPUTA_IVA"],
+    ...data.sales.map((s) => [
+      "1",
+      formatDateFr(s.date),
+      "CI",
+      s.clientCi,
+      s.clientName,
+      `Alquiler diario ${s.bikeName} (${s.plate})`,
+      "CONTADO",
+      s.method,
+      s.gravada,
+      s.iva,
+      s.total,
+      "S"
+    ]),
+    ["TOTAL", ym, "", "", "", "", "", "", data.totalSalesGravada, data.ivaDebito, data.totalSales, ""]
+  ];
+  downloadCsvFile(`GLMOTORS_DNIT_RG90_VENTAS_${ym}.csv`, rows);
+}
+
+function exportDnitPurchasesCsv() {
+  const ym = document.getElementById("dnit-month-picker")?.value || getCurrentYm();
+  const data = getDnitMonthData(ym);
+  const rows = [
+    ["TIPO_REGISTRO", "FECHA", "CONCEPTO", "MOTO", "MEDIO_PAGO", "GRAVADA_10_PYG", "IVA_10_PYG", "TOTAL_PYG", "IMPUTA_IVA"],
+    ...data.purchases.map((p) => [
+      "2",
+      formatDateFr(p.date),
+      p.description,
+      p.bikeName,
+      p.method,
+      p.gravada,
+      p.iva,
+      p.total,
+      "S"
+    ]),
+    ["TOTAL", ym, "", "", "", data.totalPurchasesGravada, data.ivaCredito, data.totalPurchases, ""]
+  ];
+  downloadCsvFile(`GLMOTORS_DNIT_RG90_COMPRAS_${ym}.csv`, rows);
+}
+
+function printDnitMonthlyReport() {
+  const ym = document.getElementById("dnit-month-picker")?.value || getCurrentYm();
+  const data = getDnitMonthData(ym);
+  const w = window.open("", "_blank");
+  if (!w) return;
+
+  const statusText = data.ivaBalance > 0 ? "Saldo a pagar DNIT (Form. 120)" : "Saldo a favor del contribuyente";
+
+  w.document.write(`
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+      <meta charset="UTF-8" />
+      <title>Informe DNIT RG 90 - ${ym} - G&amp;L MOTORS E.A.S.</title>
+      <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #111; max-width: 820px; margin: 28px auto; padding: 24px; font-size: 12px; line-height: 1.5; }
+        .top { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid #e5e7eb; padding-bottom: 16px; margin-bottom: 20px; }
+        h1 { font-size: 18px; margin: 0 0 4px; letter-spacing: -0.02em; }
+        .muted { color: #6b7280; font-size: 11px; }
+        .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 24px; }
+        .tile { background: #f5f5f7; border-radius: 12px; padding: 12px; }
+        .tile.dark { background: #111; color: #fff; }
+        .tile .lbl { font-size: 10px; color: #6b7280; text-transform: uppercase; letter-spacing: 0.04em; }
+        .tile.dark .lbl { color: #9ca3af; }
+        .tile .val { font-size: 16px; font-weight: 700; margin-top: 4px; }
+        h2 { font-size: 13px; margin: 20px 0 8px; }
+        table { width: 100%; border-collapse: collapse; font-size: 11px; }
+        th, td { padding: 7px 6px; border-bottom: 1px solid #ececec; text-align: left; }
+        th { background: #f9fafb; font-weight: 600; color: #374151; }
+        .num { text-align: right; font-variant-numeric: tabular-nums; }
+        .note { margin-top: 22px; font-size: 10px; color: #6b7280; border-top: 1px solid #e5e7eb; padding-top: 10px; }
+        @media print { .no-print { display: none; } }
+      </style>
+    </head>
+    <body>
+      <div class="no-print" style="text-align:right; margin-bottom:14px;">
+        <button onclick="window.print()" style="padding:9px 18px; background:#111; color:#fff; border:none; border-radius:999px; cursor:pointer; font-weight:600;">Imprimir / Guardar PDF</button>
+      </div>
+      <div class="top">
+        <div>
+          <h1>G&amp;L MOTORS E.A.S.</h1>
+          <div class="muted">Av. Gobernador Irala, Cacique Areguá, Paraguay • Rep. Legal: Adán Andrés Pereira Escobar (C.I. 4.274.384)</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-weight:700;">Informe Fiscal DNIT / RG 90</div>
+          <div class="muted">Período: <strong>${ym}</strong> • Ley N° 6380/2019</div>
+        </div>
+      </div>
+      <div class="grid">
+        <div class="tile"><div class="lbl">Total Ventas</div><div class="val">${formatGs(data.totalSales)}</div></div>
+        <div class="tile"><div class="lbl">IVA Débito (10%)</div><div class="val">${formatGs(data.ivaDebito)}</div></div>
+        <div class="tile"><div class="lbl">IVA Crédito (10%)</div><div class="val">${formatGs(data.ivaCredito)}</div></div>
+        <div class="tile dark"><div class="lbl">${statusText}</div><div class="val">${formatGs(Math.abs(data.ivaBalance))}</div></div>
+      </div>
+      <h2>Libro de Ventas (${data.sales.length} operaciones)</h2>
+      <table>
+        <thead><tr><th>Fecha</th><th>Cliente</th><th>C.I.</th><th>Concepto</th><th>Pago</th><th class="num">Gravada 10%</th><th class="num">IVA 10%</th><th class="num">Total</th></tr></thead>
+        <tbody>
+          ${
+            data.sales.length
+              ? data.sales
+                  .map(
+                    (s) =>
+                      `<tr><td>${formatDateFr(s.date)}</td><td>${escapeHtml(s.clientName)}</td><td>${escapeHtml(s.clientCi)}</td><td>Alquiler ${escapeHtml(s.bikeName)}</td><td>${escapeHtml(s.method)}</td><td class="num">${formatGs(s.gravada)}</td><td class="num">${formatGs(s.iva)}</td><td class="num"><strong>${formatGs(s.total)}</strong></td></tr>`
+                  )
+                  .join("")
+              : `<tr><td colspan="8" class="muted">Sin registros en este período.</td></tr>`
+          }
+        </tbody>
+      </table>
+      <h2>Libro de Compras / Repuestos (${data.purchases.length} operaciones)</h2>
+      <table>
+        <thead><tr><th>Fecha</th><th>Descripción</th><th>Moto</th><th>Pago</th><th class="num">Gravada 10%</th><th class="num">IVA 10%</th><th class="num">Total</th></tr></thead>
+        <tbody>
+          ${
+            data.purchases.length
+              ? data.purchases
+                  .map(
+                    (p) =>
+                      `<tr><td>${formatDateFr(p.date)}</td><td>${escapeHtml(p.description)}</td><td>${escapeHtml(p.bikeName)}</td><td>${escapeHtml(p.method)}</td><td class="num">${formatGs(p.gravada)}</td><td class="num">${formatGs(p.iva)}</td><td class="num"><strong>${formatGs(p.total)}</strong></td></tr>`
+                  )
+                  .join("")
+              : `<tr><td colspan="7" class="muted">Sin compras registradas en este período.</td></tr>`
+          }
+        </tbody>
+      </table>
+      <div class="note">
+        Documento de apoyo contable para liquidación mensual Formulario 120 (IVA) y carga de registros RG 90 en el sistema Marangatu de la DNIT (ex SET). Para emisión oficial de facturas electrónicas gratuitas utilizar Ekuatia'i (ekuatia.set.gov.py).
+      </div>
+    </body>
+    </html>
+  `);
+  w.document.close();
+}
+
+function printDailyReceipt(rentalId, dateStr) {
+  const rental = erpState.rentals.find((r) => r.id === rentalId);
+  if (!rental) return;
+  const entry = rental.payments?.[dateStr];
+  if (!entry || entry.status !== "paid") return;
+  const bike = erpState.bikes.find((b) => b.id === rental.bikeId);
+  const total = Number(entry.amount) || DAILY_RATE;
+  const gravada = Math.round(total / 1.1);
+  const iva = total - gravada;
+  const receiptNo = `GL-${dateStr.replace(/-/g, "")}-${rentalId.slice(-4).toUpperCase()}`;
+  const methodLabel = entry.method === "transferencia" ? "Transferencia SIPAP (Banco Mango)" : "Efectivo (Cash)";
+
+  const w = window.open("", "_blank");
+  if (!w) return;
+
+  w.document.write(`
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+      <meta charset="UTF-8" />
+      <title>Recibo ${receiptNo}</title>
+      <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f5f5f7; padding: 30px; color: #111; }
+        .card { max-width: 440px; margin: 0 auto; background: #fff; border-radius: 20px; padding: 28px; box-shadow: 0 10px 30px rgba(0,0,0,0.06); }
+        .row { display: flex; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid #f0f0f2; font-size: 13px; }
+        .total { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; margin: 16px 0 6px; text-align: center; }
+        .badge { display: inline-block; background: #e8f8f0; color: #117a49; padding: 4px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+        @media print { body { background: #fff; padding: 0; } .card { box-shadow: none; } .no-print { display: none; } }
+      </style>
+    </head>
+    <body>
+      <div class="no-print" style="text-align:center; margin-bottom:16px;">
+        <button onclick="window.print()" style="padding:10px 22px; background:#111; color:#fff; border:none; border-radius:999px; cursor:pointer; font-weight:600;">Imprimir / Guardar PDF</button>
+      </div>
+      <div class="card">
+        <div style="text-align:center; margin-bottom:18px;">
+          <div style="font-weight:800; font-size:17px;">G&amp;L MOTORS E.A.S.</div>
+          <div style="font-size:11px; color:#6b7280;">Av. Gobernador Irala, Cacique Areguá • +595 995 620 416</div>
+          <div style="margin-top:10px;"><span class="badge">PAGO CONFIRMADO • ${receiptNo}</span></div>
+          <div class="total">${formatGs(total)}</div>
+          <div style="font-size:11px; color:#6b7280;">Alquiler diario • ${formatDateFr(dateStr)}</div>
+        </div>
+        <div class="row"><span style="color:#6b7280;">Cliente</span><strong>${escapeHtml(rental.clientName)}</strong></div>
+        <div class="row"><span style="color:#6b7280;">C.I. / Pasaporte</span><strong>${escapeHtml(rental.clientCi)}</strong></div>
+        <div class="row"><span style="color:#6b7280;">Motocicleta</span><strong>${escapeHtml(bike?.name || "Moto 150cc")}</strong></div>
+        <div class="row"><span style="color:#6b7280;">Chapa</span><strong>${escapeHtml(bike?.plate || "—")}</strong></div>
+        <div class="row"><span style="color:#6b7280;">Medio de pago</span><strong>${methodLabel}</strong></div>
+        <div class="row"><span style="color:#6b7280;">Base gravada 10%</span><span>${formatGs(gravada)}</span></div>
+        <div class="row" style="border-bottom:none;"><span style="color:#6b7280;">IVA incluido (10%)</span><span>${formatGs(iva)}</span></div>
+        <p style="font-size:10px; color:#9ca3af; text-align:center; margin-top:18px;">
+          Comprobante interno de pago — G&amp;L MOTORS E.A.S. • Ley N° 6380/2019.<br/>Factura electrónica oficial disponible vía Ekuatia'i (DNIT).
+        </p>
+      </div>
+    </body>
+    </html>
+  `);
+  w.document.close();
+}
+
+// ==========================================================================
 // 14. INITIALIZATION & LIVE CROSS-DEVICE AUTO-SYNC
 // ==========================================================================
 document.addEventListener("DOMContentLoaded", () => {
   checkAuthOnLoad();
   const policeDateInp = document.getElementById("police-date-input");
   if (policeDateInp) policeDateInp.value = getTodayIso();
+  const dnitMonthInp = document.getElementById("dnit-month-picker");
+  if (dnitMonthInp) dnitMonthInp.value = getCurrentYm();
 
   setAdminLang(currentAdminLang, false);
   syncFromCloud(false);
