@@ -229,6 +229,7 @@ let cameraStream = null;
 let cameraFacingMode = "environment";
 let cameraSession = null;
 let cameraCapturedDataUrl = "";
+let cameraMultiPages = [];
 let pendingOnboardingDocs = [];
 let pendingRepuestoScan = null;
 
@@ -3267,27 +3268,94 @@ async function startCameraStream() {
 function openCameraScanner(session) {
   cameraSession = session;
   cameraCapturedDataUrl = "";
+  cameraMultiPages = [];
   const isInvoice = session.kind === "invoice";
+  const isMulti = Boolean(session.multiPage);
 
   document.getElementById("cam-modal-title").textContent = isInvoice
     ? t("cam_title_invoice")
     : `${t("cam_title_doc")} — ${session.docType || ""}`;
   document.getElementById("cam-modal-subtitle").textContent = isInvoice
     ? t("cam_sub_invoice")
+    : isMulti
+    ? t("cam_sub_multipage")
     : t("cam_sub_doc");
   document.getElementById("camera-legal-text").textContent = isInvoice
     ? t("cam_legal_invoice")
     : t("cam_legal_doc");
 
+  const fallbackInp = document.getElementById("camera-file-fallback");
+  if (fallbackInp) {
+    fallbackInp.multiple = isMulti;
+    if (isMulti) fallbackInp.removeAttribute("capture");
+    else fallbackInp.setAttribute("capture", "environment");
+  }
+
+  const addNextBtn = document.getElementById("camera-add-next-btn");
+  const reviewCtrl = document.getElementById("camera-controls-review");
+  const useLabel = document.getElementById("camera-use-btn-label");
+  if (addNextBtn) addNextBtn.classList.toggle("hidden", !isMulti);
+  if (reviewCtrl) {
+    reviewCtrl.classList.toggle("grid-cols-3", isMulti);
+    reviewCtrl.classList.toggle("grid-cols-2", !isMulti);
+  }
+  if (useLabel) {
+    useLabel.textContent = isMulti ? t("cam_btn_finish_pages") : t("cam_btn_use");
+  }
+
+  renderCameraPagesStrip();
   setCameraUiMode("live");
   openModal("camera-scanner-modal");
+  startCameraStream();
+}
+
+function renderCameraPagesStrip() {
+  const bar = document.getElementById("camera-pages-bar");
+  const strip = document.getElementById("camera-pages-strip");
+  const counter = document.getElementById("camera-pages-counter");
+  if (!bar || !strip || !counter) return;
+
+  if (!cameraSession?.multiPage || cameraMultiPages.length === 0) {
+    bar.classList.add("hidden");
+    strip.innerHTML = "";
+    return;
+  }
+
+  bar.classList.remove("hidden");
+  counter.textContent = `${cameraMultiPages.length} ${t("cam_pages_count")}`;
+  strip.innerHTML = cameraMultiPages
+    .map(
+      (dataUrl, idx) => `
+      <div class="relative shrink-0 w-12 h-14 rounded-xl overflow-hidden border border-gray-300 bg-black">
+        <img src="${dataUrl}" alt="P${idx + 1}" class="w-full h-full object-cover" />
+        <span class="absolute bottom-0 left-0 right-0 bg-black/70 text-white text-[9px] font-bold text-center">P${idx + 1}</span>
+        <button type="button" onclick="removeCameraPage(${idx})" class="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-red-600 text-white text-[9px] font-black flex items-center justify-center cursor-pointer">×</button>
+      </div>`
+    )
+    .join("");
+}
+
+function removeCameraPage(idx) {
+  cameraMultiPages.splice(idx, 1);
+  renderCameraPagesStrip();
+}
+
+function addPageAndScanNext() {
+  if (cameraCapturedDataUrl) {
+    cameraMultiPages.push(cameraCapturedDataUrl);
+    cameraCapturedDataUrl = "";
+  }
+  renderCameraPagesStrip();
+  setCameraUiMode("live");
   startCameraStream();
 }
 
 function closeCameraScanner() {
   stopCameraStream();
   cameraCapturedDataUrl = "";
+  cameraMultiPages = [];
   cameraSession = null;
+  renderCameraPagesStrip();
   closeModal("camera-scanner-modal");
 }
 
@@ -3305,8 +3373,29 @@ function triggerCameraFileFallback() {
 }
 
 function handleCameraFallbackFile(e) {
-  const file = e.target.files?.[0];
-  if (!file) return;
+  const files = Array.from(e.target.files || []);
+  if (!files.length) return;
+
+  if (cameraSession?.multiPage) {
+    const readers = files.map(
+      (f) =>
+        new Promise((resolve) => {
+          const r = new FileReader();
+          r.onload = (ev) => resolve(ev.target.result);
+          r.onerror = () => resolve(null);
+          r.readAsDataURL(f);
+        })
+    );
+    Promise.all(readers).then((results) => {
+      for (const dataUrl of results) {
+        if (dataUrl) cameraMultiPages.push(dataUrl);
+      }
+      renderCameraPagesStrip();
+      setCameraUiMode("live");
+    });
+    return;
+  }
+
   const reader = new FileReader();
   reader.onload = (ev) => {
     cameraCapturedDataUrl = ev.target.result;
@@ -3315,7 +3404,7 @@ function handleCameraFallbackFile(e) {
     if (preview) preview.src = cameraCapturedDataUrl;
     setCameraUiMode("review");
   };
-  reader.readAsDataURL(file);
+  reader.readAsDataURL(files[0]);
 }
 
 function captureCameraPhoto() {
@@ -3355,9 +3444,15 @@ function retakeCameraPhoto() {
 }
 
 async function confirmCameraCapture() {
-  if (!cameraCapturedDataUrl || !cameraSession) return;
+  if (!cameraSession) return;
   const session = cameraSession;
-  const captured = cameraCapturedDataUrl;
+  const pagesToSave = session.multiPage
+    ? [...cameraMultiPages, ...(cameraCapturedDataUrl ? [cameraCapturedDataUrl] : [])]
+    : cameraCapturedDataUrl
+    ? [cameraCapturedDataUrl]
+    : [];
+
+  if (pagesToSave.length === 0) return;
 
   const badge = document.getElementById("camera-ocr-badge");
   const badgeText = document.getElementById("camera-ocr-badge-text");
@@ -3366,24 +3461,36 @@ async function confirmCameraCapture() {
     badge.classList.remove("hidden");
   }
 
-  const fileName = `${session.kind === "invoice" ? "factura" : "doc"}_${getTodayIso()}_${Date.now().toString().slice(-4)}.jpg`;
-  const { record, fullDataUrl } = await persistScannedFileRecord({
-    idPrefix: session.kind === "invoice" ? "inv" : "doc",
-    name: fileName,
-    docType: session.docType || (session.kind === "invoice" ? "Factura RG 90" : "Documento"),
-    mimeType: "image/jpeg",
-    source: captured
-  });
+  const baseDocType = session.docType || (session.kind === "invoice" ? "Factura RG 90" : "Documento");
+  const records = [];
+  let firstFullDataUrl = "";
+
+  for (let i = 0; i < pagesToSave.length; i++) {
+    const label =
+      pagesToSave.length > 1
+        ? `${baseDocType} (Pág. ${i + 1}/${pagesToSave.length})`
+        : baseDocType;
+    const fileName = `${session.kind === "invoice" ? "factura" : "doc"}_${getTodayIso()}_p${i + 1}_${Date.now().toString().slice(-4)}.jpg`;
+    const { record, fullDataUrl } = await persistScannedFileRecord({
+      idPrefix: session.kind === "invoice" ? "inv" : "doc",
+      name: fileName,
+      docType: label,
+      mimeType: "image/jpeg",
+      source: pagesToSave[i]
+    });
+    if (i === 0) firstFullDataUrl = fullDataUrl;
+    records.push(record);
+  }
 
   let ocrResult = null;
-  if (session.autoOcr) {
+  if (session.autoOcr && firstFullDataUrl) {
     if (badgeText) badgeText.textContent = t("cam_ocr_running");
-    ocrResult = await runGeminiOcr(session.kind === "invoice" ? "invoice" : "id_card", fullDataUrl);
+    ocrResult = await runGeminiOcr(session.kind === "invoice" ? "invoice" : "id_card", firstFullDataUrl);
   }
 
   closeCameraScanner();
   if (typeof session.onComplete === "function") {
-    session.onComplete({ fileRecord: record, ocrResult });
+    session.onComplete({ fileRecord: records[0], fileRecords: records, ocrResult });
   }
 }
 
@@ -3555,13 +3662,15 @@ function removeOnboardingDoc(idx) {
   renderOnboardingDocsList();
 }
 
-function openOnboardingDocCamera(docType, autoOcr) {
+function openOnboardingDocCamera(docType, autoOcr, multiPage = false) {
   openCameraScanner({
     kind: "client_doc",
     docType,
     autoOcr: Boolean(autoOcr),
-    onComplete: ({ fileRecord, ocrResult }) => {
-      pendingOnboardingDocs.push(fileRecord);
+    multiPage: Boolean(multiPage),
+    onComplete: ({ fileRecord, fileRecords, ocrResult }) => {
+      const list = Array.isArray(fileRecords) && fileRecords.length ? fileRecords : fileRecord ? [fileRecord] : [];
+      pendingOnboardingDocs.push(...list);
       renderOnboardingDocsList();
       if (autoOcr && ocrResult?.ok && ocrResult.extracted) {
         const ext = ocrResult.extracted;
@@ -3579,14 +3688,17 @@ function openContractDocCamera() {
   if (!rental) return;
   const docType = document.getElementById("upload-doc-type")?.value || "Documento";
   const isIdCard = docType === "Cédula de Identidad";
+  const isMulti = docType === "Contrato Firmado" || docType === "Foto Moto Entrega";
 
   openCameraScanner({
     kind: "client_doc",
     docType,
     autoOcr: isIdCard,
-    onComplete: ({ fileRecord }) => {
+    multiPage: isMulti,
+    onComplete: ({ fileRecord, fileRecords }) => {
       if (!rental.documents) rental.documents = [];
-      rental.documents.push(fileRecord);
+      const list = Array.isArray(fileRecords) && fileRecords.length ? fileRecords : fileRecord ? [fileRecord] : [];
+      rental.documents.push(...list);
       saveState();
       renderDocsFilesList(rental);
     }

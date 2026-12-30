@@ -752,10 +752,13 @@
             <button type="button" onclick="openOnboardingDocCamera('Antecedentes Policiales', false)" class="px-2.5 py-1.5 rounded-full bg-white hover:bg-gray-100 border border-gray-200 text-gray-800 text-[11px] font-bold cursor-pointer">
               👮 <span data-a18n="onb_btn_antecedentes">Antecedentes</span>
             </button>
-            <button type="button" onclick="openOnboardingDocCamera('Contrato / Pagaré', false)" class="px-2.5 py-1.5 rounded-full bg-white hover:bg-gray-100 border border-gray-200 text-gray-800 text-[11px] font-bold cursor-pointer">
-              📝 <span data-a18n="onb_btn_contrato">Contrat / Pagaré</span>
+            <button type="button" onclick="openOnboardingDocCamera('Contrato Firmado', false, true)" class="px-2.5 py-1.5 rounded-full bg-white hover:bg-gray-100 border border-gray-200 text-gray-800 text-[11px] font-bold cursor-pointer">
+              📝 <span data-a18n="onb_btn_contrato">Contrat (multi-pages)</span>
             </button>
-            <button type="button" onclick="openOnboardingDocCamera('Foto Moto Entrega', false)" class="px-2.5 py-1.5 rounded-full bg-white hover:bg-gray-100 border border-gray-200 text-gray-800 text-[11px] font-bold cursor-pointer">
+            <button type="button" onclick="openOnboardingDocCamera('Pagaré Firmado', false, false)" class="px-2.5 py-1.5 rounded-full bg-white hover:bg-gray-100 border border-gray-200 text-gray-800 text-[11px] font-bold cursor-pointer">
+              ✍️ <span data-a18n="onb_btn_pagare">Pagaré</span>
+            </button>
+            <button type="button" onclick="openOnboardingDocCamera('Foto Moto Entrega', false, true)" class="px-2.5 py-1.5 rounded-full bg-white hover:bg-gray-100 border border-gray-200 text-gray-800 text-[11px] font-bold cursor-pointer">
               📸 <span data-a18n="onb_btn_moto">Photo moto</span>
             </button>
           </div>
@@ -801,7 +804,8 @@
                 <option value="Cédula de Identidad">🪪 Cédula / Pasaporte</option>
                 <option value="Registro de Conducir">🏍️ Registro / Permis</option>
                 <option value="Antecedentes Policiales">👮 Antecedentes Policiales</option>
-                <option value="Contrato / Pagaré">📝 Contrato / Pagaré</option>
+                <option value="Contrato Firmado">📝 Contrato (multi-pág.)</option>
+                <option value="Pagaré Firmado">✍️ Pagaré</option>
                 <option value="Foto Moto Entrega">📸 Foto Moto</option>
                 <option value="Comprobante / Otro">📄 Otro / Autre</option>
               </select>
@@ -1197,6 +1201,17 @@
 
         <input id="camera-file-fallback" type="file" accept="image/*" capture="environment" onchange="handleCameraFallbackFile(event)" class="hidden" />
 
+        <!-- Multi-page thumbnail bar (for Contrato & Foto Moto) -->
+        <div id="camera-pages-bar" class="hidden rounded-2xl bg-[#F5F5F7] border border-gray-200 p-2.5 space-y-2">
+          <div class="flex items-center justify-between text-[11px] font-bold text-gray-700">
+            <span id="camera-pages-counter">0</span>
+            <button type="button" id="camera-finish-live-btn" onclick="confirmCameraCapture()" class="px-3.5 py-1 rounded-full bg-[#199E5E] hover:bg-[#14824d] text-white text-[11px] font-extrabold cursor-pointer">
+              ✓ <span data-a18n="cam_btn_finish_pages">Terminer</span>
+            </button>
+          </div>
+          <div id="camera-pages-strip" class="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar"></div>
+        </div>
+
         <!-- Controls: Live Mode -->
         <div id="camera-controls-live" class="flex items-center justify-between gap-2">
           <button type="button" onclick="switchCameraFacing()" class="px-3.5 py-2.5 rounded-full bg-[#F5F5F7] hover:bg-gray-200 text-gray-800 text-xs font-bold cursor-pointer">
@@ -1211,12 +1226,15 @@
         </div>
 
         <!-- Controls: Review Mode -->
-        <div id="camera-controls-review" class="hidden grid grid-cols-2 gap-3">
+        <div id="camera-controls-review" class="hidden grid grid-cols-2 gap-2.5">
           <button type="button" onclick="retakeCameraPhoto()" class="py-3 rounded-full bg-[#F5F5F7] hover:bg-gray-200 text-gray-900 text-xs font-bold cursor-pointer">
             ↺ <span data-a18n="cam_btn_retake">Reprendre</span>
           </button>
-          <button type="button" onclick="confirmCameraCapture()" class="py-3 rounded-full bg-[#199E5E] hover:bg-[#14824d] text-white text-xs font-extrabold shadow-md cursor-pointer">
-            ✓ <span data-a18n="cam_btn_use">Utiliser la photo →</span>
+          <button type="button" id="camera-add-next-btn" onclick="addPageAndScanNext()" class="hidden py-3 rounded-full bg-gray-900 hover:bg-gray-800 text-white text-xs font-extrabold cursor-pointer">
+            <span data-a18n="cam_btn_add_page">+ Page suivante</span>
+          </button>
+          <button type="button" id="camera-use-btn" onclick="confirmCameraCapture()" class="py-3 rounded-full bg-[#199E5E] hover:bg-[#14824d] text-white text-xs font-extrabold shadow-md cursor-pointer">
+            ✓ <span id="camera-use-btn-label" data-a18n="cam_btn_use">Utiliser la photo →</span>
           </button>
         </div>
 
