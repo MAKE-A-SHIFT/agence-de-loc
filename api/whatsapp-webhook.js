@@ -1,15 +1,23 @@
 /* ==========================================================================
    G&L MOTORS E.A.S. — Official Meta WhatsApp Cloud API Webhook + Gemini AI
    Zero npm dependencies • Ultra-low token usage (free tier optimized)
-   Handles BOTH:
-     1) Active Drivers (daily check-in, breakdown alerts, payment reminders)
-     2) Marketplace / Incoming Prospects (qualification & conversion)
+   100% Moto-Only (zero trading/financial offers to protect verified WABA)
+   Flows:
+     1) Active Drivers (daily check-in, breakdown alerts, J+2 reminders)
+     2) Prospect State Machine: Greeting -> 3-msg Details + Maps -> [HANDOFF]
+     3) Incoming PDF/Image docs -> Immediate Admin WhatsApp notification
+     4) Lead tracking in Upstash Redis for 24h & 48h automated follow-ups
    ========================================================================== */
 
 const DB_KEY = "glmotors_erp_state_v1";
 const HIST_PREFIX = "glmotors_wa_hist_";
-const MAX_HISTORY_MESSAGES = 4; // Minimal context to preserve free tier tokens
+const LEAD_PREFIX = "glmotors_wa_lead_";
+const LEADS_LIST_KEY = "glmotors_wa_leads_list";
+const MAX_HISTORY_MESSAGES = 4;
 const HIST_TTL_SECONDS = 60 * 60 * 48; // 48 hours
+const LEAD_TTL_SECONDS = 60 * 60 * 24 * 14; // 14 days
+const MAX_LEADS_TRACKED = 300;
+const MAPS_URL = "https://maps.app.goo.gl/qwPeBmJQ6Aks47R29";
 
 function findUpstashCredentials() {
   const candidates = [
@@ -60,7 +68,6 @@ function phonesMatch(a, b) {
   const nb = normalizePhone(b);
   if (!na || !nb) return false;
   if (na === nb) return true;
-  // Match last 8 digits for Paraguay mobile variants (+595 9xx vs 09xx)
   return na.length >= 8 && nb.length >= 8 && na.slice(-8) === nb.slice(-8);
 }
 
@@ -94,27 +101,137 @@ function countUnpaidDays(rental, todayIso) {
   return unpaid;
 }
 
-function buildSystemPrompt(mode, context) {
-  if (mode === "driver") {
-    return [
-      "Asistente WhatsApp de G&L MOTORS E.A.S. (Areguá, Paraguay).",
-      `Hablas con el chofer activo ${context.clientName} (moto: ${context.bikeName}, placa: ${context.plate}).`,
-      `Días impagos: ${context.unpaidCount} (${context.unpaidCount * 50000} Gs).`,
-      "Reglas: responde en español paraguayo amable y MUY breve (máx 2 frases).",
-      "Tarifa fija: 50.000 Gs/día (Efectivo o SIPAP Banco Mango Alias C.I. 4274384).",
-      "Si reporta falla, accidente o problema con la moto, dile que avisaste al taller ahora mismo.",
-      "Si tiene 2+ impagos, recuerda que debe regularizar hoy para evitar bloqueo remoto GPS."
-    ].join(" ");
-  }
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
+function detectLang(text, fallback = "es") {
+  const s = String(text || "").toLowerCase();
+  if (/\b(bonjour|salut|bonsoir|louer|permis|merci|oui|comment vas|combien|détails)\b/.test(s)) return "fr";
+  if (/\b(hello|hi|hey|rent|motorcycle|bike|license|thanks|yes|how much|details)\b/.test(s)) return "en";
+  if (/\b(hola|buenas|buen día|buen dia|quiero|alquilar|moto|bolt|precio|cuanto|cuánto|si|sí|dale|gracias)\b/.test(s)) return "es";
+  return fallback || "es";
+}
+
+function isOptOut(text) {
+  return /\b(no gracias|no me interesa|ya consegui|ya conseguí|no quiero|stop|baja|cancelar|pas intéressé|not interested|no thanks)\b/i.test(
+    text || ""
+  );
+}
+
+function wantsMotoDetails(text) {
+  return /\b(moto|alquil|rent|louer|bolt|precio|cuanto|cuánto|requisit|disponib|info|detall|si|sí|dale|quiero|interesa|1|oui|yes|claro|obvio|por favor|please)\b/i.test(
+    text || ""
+  );
+}
+
+function isEmergencyOrIssue(text) {
+  return /\b(falla|roto|rota|pinch|accidente|choque|robo|robar|panne|accident|polic|no arranca|freno|cadena|aceite|emergencia|ayuda|urgente|sos)\b/i.test(
+    text || ""
+  );
+}
+
+function getGreetingMessage(lang) {
+  if (lang === "fr") {
+    return (
+      `Bonjour ! 👋 Comment vas-tu ? Tout va bien ?\n` +
+      `Tu veux les infos pour louer une moto avec compte *Bolt 100 % OFFERT* ? 🏍️⚡`
+    );
+  }
+  if (lang === "en") {
+    return (
+      `Hi! 👋 How are you doing?\n` +
+      `Would you like info on renting a motorcycle with a *FREE Bolt account*? 🏍️⚡`
+    );
+  }
+  return (
+    `¡Hola! 👋 ¿Cómo estás? ¿Todo bien?\n` +
+    `¿Querés info para alquilar una moto con cuenta *Bolt 100% GRATIS*? 🏍️⚡`
+  );
+}
+
+function getMotoDetailsMessages(lang) {
+  if (lang === "fr") {
+    return [
+      `Bien sûr ! Un instant, je t'envoie tous les détails 👌`,
+      `📋 *DOCUMENTS REQUIS :*\n` +
+        `• Cédula de Identidad (ou Passeport)\n` +
+        `• Permis de conduire moto\n` +
+        `• Antecedentes Policiales à jour\n\n` +
+        `💰 *CONDITIONS :*\n` +
+        `• *50.000 Gs / jour* (Compte Bolt *OFFERT* + entretien 100 % inclus)\n` +
+        `• Au retrait : *5 premiers jours payés d'avance (250.000 Gs)* — *PAS de caution/entrega perdue* : du jour 1 au jour 5 tu paies *0 Gs*, puis 50.000 Gs/jour dès le jour 6.\n\n` +
+        `📎 Envoie tes documents ici en *PDF/photo* ou apporte-les directement à l'agence.`,
+      `📍 *Localisation de l'atelier (Cacique Areguá) :*\n` +
+        `${MAPS_URL}\n\n` +
+        `Si tu as tout, tu peux louer *dès maintenant* 🏍️ N'oublie pas d'apporter ta *Cédula* et ton *Permis de conduire originaux*, on t'attend à l'atelier !`
+    ];
+  }
+  if (lang === "en") {
+    return [
+      `Of course! One second, sending you all the details right now 👌`,
+      `📋 *REQUIRED DOCUMENTS:*\n` +
+        `• Cédula de Identidad (or Passport)\n` +
+        `• Motorcycle driver's license\n` +
+        `• Valid Police Background Check (Antecedentes)\n\n` +
+        `💰 *TERMS:*\n` +
+        `• *50.000 Gs / day* (*FREE* Bolt account + maintenance 100% included)\n` +
+        `• At pickup: *first 5 days prepaid (250.000 Gs)* — *NOT an extra fee*: days 1–5 you pay *0 Gs*, then 50.000 Gs/day starting day 6.\n\n` +
+        `📎 Send your docs here as *PDF/photo* or bring them in person to our shop.`,
+      `📍 *Workshop Location (Cacique Areguá):*\n` +
+        `${MAPS_URL}\n\n` +
+        `If you have everything ready you can rent *right now* 🏍️ Don't forget to bring your *original ID (Cédula)* and *original driver's license* — see you at the shop!`
+    ];
+  }
   return [
-    "Asistente comercial WhatsApp de G&L MOTORS E.A.S. (Areguá & Gran Asunción, Paraguay).",
-    "Tarifa estándar: 50.000 Gs/día (Efectivo o SIPAP Banco Mango Alias C.I. 4274384).",
-    "Promo 5 días adelantados (si preguntan por 250.000 Gs): 250.000 Gs NO es entrega extra — son tus primeros 5 días YA PAGADOS (del día 1 al día 5 pagás 0 Gs, y recién desde el día 6 pagás 50.000 Gs/día).",
-    "Beneficios: cuenta Bolt GRATIS, mantenimiento semanal incluido en taller propio, asistencia 7/7.",
-    "Requisitos: Cédula o pasaporte, registro moto, antecedentes policiales y garantía.",
-    "Ubicación: Av. Gobernador Irala, Cacique Areguá. WhatsApp agencia: +595 985 887 271. Web: glmotors.online.",
-    "Reglas: responde en el idioma del cliente (es/fr/en), MUY conciso (máx 2-3 frases), termina pidiendo fecha deseada o si quiere enviar sus docs para reservar."
+    `¡Claro que sí! Un segundo, ya te paso todos los detalles 👌`,
+    `📋 *DOCUMENTOS REQUISITOS:*\n` +
+      `• Cédula de Identidad (o Pasaporte)\n` +
+      `• Registro de conducir moto\n` +
+      `• Antecedentes Policiales vigentes\n\n` +
+      `💰 *CONDICIONES:*\n` +
+      `• *50.000 Gs / día* (Cuenta Bolt *GRATIS* + mantenimiento 100% incluido)\n` +
+      `• Al retirar se abonan los *5 primeros días adelantados (250.000 Gs)* — *NO es entrega extra*: del día 1 al día 5 pagás *0 Gs*, y recién desde el día 6 pagás 50.000 Gs/día.\n\n` +
+      `📎 Podés enviar tus documentos acá mismo en *PDF/foto* o traerlos en persona al taller.`,
+    `📍 *Ubicación del taller (Cacique Areguá):*\n` +
+      `${MAPS_URL}\n\n` +
+      `Si tenés todo listo podés alquilar *ahora mismo* 🏍️ ¡No te olvides de traer tu *Cédula* y tu *Licencia de conducir originales* y vení, te esperamos en el taller!`
+  ];
+}
+
+function getDocsReceivedReply(lang) {
+  if (lang === "fr") return `Bien reçu ! 🙌 Je viens de prévenir le responsable pour vérifier tes documents et préparer la moto. On te répond tout de suite.`;
+  if (lang === "en") return `Got it! 🙌 I just notified the manager to review your documents and get your bike ready. We'll reply shortly.`;
+  return `¡Recibido! 🙌 Ya le avisé al encargado para revisar tus documentos y prepararte la moto. Te respondemos enseguida.`;
+}
+
+function getOptOutReply(lang) {
+  if (lang === "fr") return `Compris ! Si tu en as besoin plus tard, on reste disponibles. Bonne continuation ! 🙌`;
+  if (lang === "en") return `Understood! If you ever need a bike later, we're here. All the best! 🙌`;
+  return `¡Entendido! Cualquier cosa que necesites más adelante, acá estamos. ¡Éxitos! 🙌`;
+}
+
+function buildDriverPrompt(context) {
+  return [
+    "Asistente WhatsApp de G&L MOTORS E.A.S. (Areguá, Paraguay).",
+    `Hablas con el chofer activo ${context.clientName} (moto: ${context.bikeName}, placa: ${context.plate}).`,
+    `Días impagos: ${context.unpaidCount} (${context.unpaidCount * 50000} Gs).`,
+    "Reglas: responde en español paraguayo amable y MUY breve (máx 2 frases).",
+    "Tarifa fija: 50.000 Gs/día (Efectivo o SIPAP Banco Mango Alias C.I. 4274384).",
+    "Si reporta falla, accidente o problema con la moto, dile que avisaste al taller ahora mismo.",
+    "Si tiene 2+ impagos, recuerda que debe regularizar hoy para evitar bloqueo remoto GPS."
+  ].join(" ");
+}
+
+function buildPostDetailsPrompt(lang) {
+  const langName = lang === "fr" ? "francés" : lang === "en" ? "inglés" : "español paraguayo";
+  return [
+    "Asistente WhatsApp de G&L MOTORS E.A.S. (alquiler de motos en Cacique Areguá, Paraguay).",
+    "El prospecto YA recibió todos los detalles estándar (requisitos: Cédula, Registro, Antecedentes; 50.000 Gs/día; primeros 5 días = 250.000 Gs adelantados, NO es entrega extra; cuenta Bolt GRATIS; link Google Maps).",
+    `Responde en ${langName}, en MÁXIMO 1-2 frases.`,
+    "REGLA CRÍTICA DE RELEVO:",
+    "- Si SOLO confirma que viene o agradece (ej: 'ok', 'dale', 'gracias', 'voy hoy', 'perfecto', 'mañana paso'), responde amable recordando traer Cédula y Registro originales.",
+    "- Si hace CUALQUIER pregunta particular, pide excepción, negocia precio, pregunta por stock exacto, delivery, forma de pago especial o algo que no esté en el resumen estándar, EMPIEZA tu respuesta exactamente con '[HANDOFF] ' seguido de 1 frase amable diciendo que ya le avisaste al encargado para responderle en breve."
   ].join(" ");
 }
 
@@ -133,7 +250,7 @@ async function callGemini(apiKey, systemPrompt, history, userMessage) {
     contents,
     generationConfig: {
       maxOutputTokens: 140,
-      temperature: 0.4
+      temperature: 0.3
     }
   };
 
@@ -181,10 +298,57 @@ function getAdminPhones() {
     .filter(Boolean);
 }
 
-function isEmergencyOrIssue(text) {
-  return /\b(falla|roto|rota|pinch|accidente|choque|robo|robar|panne|accident|polic|no arranca|freno|cadena|aceite|emergencia|ayuda|urgente|sos)\b/i.test(
-    text || ""
-  );
+async function notifyAdmins(from, msg) {
+  for (const adminPhone of getAdminPhones()) {
+    if (!phonesMatch(adminPhone, from)) {
+      await sendMetaWhatsAppText(adminPhone, msg);
+    }
+  }
+}
+
+async function loadLead(upstash, phone) {
+  if (!upstash) return null;
+  const raw = await upstashCmd(upstash, ["GET", `${LEAD_PREFIX}${phone}`]);
+  if (!raw) return null;
+  try {
+    return typeof raw === "string" ? JSON.parse(raw) : raw;
+  } catch {
+    return null;
+  }
+}
+
+async function upsertLead(upstash, lead) {
+  if (!upstash || !lead?.phone) return;
+  await upstashCmd(upstash, [
+    "SET",
+    `${LEAD_PREFIX}${lead.phone}`,
+    JSON.stringify(lead),
+    "EX",
+    String(LEAD_TTL_SECONDS)
+  ]);
+
+  const rawList = await upstashCmd(upstash, ["GET", LEADS_LIST_KEY]);
+  let list = [];
+  if (rawList) {
+    try {
+      list = typeof rawList === "string" ? JSON.parse(rawList) : rawList;
+      if (!Array.isArray(list)) list = [];
+    } catch {
+      list = [];
+    }
+  }
+  const filtered = list.filter((p) => p !== lead.phone);
+  filtered.push(lead.phone);
+  const trimmed = filtered.slice(-MAX_LEADS_TRACKED);
+  await upstashCmd(upstash, ["SET", LEADS_LIST_KEY, JSON.stringify(trimmed)]);
+}
+
+async function sendMotoDetailsSequence(to, lang) {
+  const msgs = getMotoDetailsMessages(lang);
+  for (let i = 0; i < msgs.length; i++) {
+    await sendMetaWhatsAppText(to, msgs[i]);
+    if (i < msgs.length - 1) await sleep(600);
+  }
 }
 
 module.exports = async function handler(req, res) {
@@ -209,66 +373,226 @@ module.exports = async function handler(req, res) {
       const change = entry?.changes?.[0]?.value;
       const message = change?.messages?.[0];
 
-      // Ignore status updates / non-text events cleanly with 200 OK
-      if (!message || message.type !== "text") {
+      // Ignore status receipts or unsupported events cleanly with 200 OK
+      if (
+        !message ||
+        (message.type !== "text" && message.type !== "image" && message.type !== "document")
+      ) {
         return res.status(200).json({ ok: true, ignored: true });
       }
 
       const from = normalizePhone(message.from);
-      const userText = (message.text?.body || "").trim();
-      if (!from || !userText) {
-        return res.status(200).json({ ok: true, ignored: true });
-      }
-
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        return res.status(200).json({ ok: false, error: "GEMINI_API_KEY_MISSING" });
-      }
+      if (!from) return res.status(200).json({ ok: true, ignored: true });
 
       const upstash = findUpstashCredentials();
       const rawErp = await upstashCmd(upstash, ["GET", DB_KEY]);
       const erp = rawErp ? (typeof rawErp === "string" ? JSON.parse(rawErp) : rawErp) : null;
 
-      // Check if sender is an active driver
       const activeRental = erp?.rentals?.find(
         (r) => r.status === "active" && phonesMatch(r.clientPhone, from)
       );
-      const bike = activeRental
-        ? erp?.bikes?.find((b) => b.id === activeRental.bikeId)
-        : null;
-      const todayIso = getParaguayTodayIso();
-      const unpaidCount = activeRental ? countUnpaidDays(activeRental, todayIso) : 0;
 
-      const mode = activeRental ? "driver" : "prospect";
-      const systemPrompt = buildSystemPrompt(mode, {
-        clientName: activeRental?.clientName || "Cliente",
-        bikeName: bike?.name || "Moto 150cc",
-        plate: bike?.plate || "—",
-        unpaidCount
-      });
+      // ------------------------------------------------------------------
+      // BRANCH A: Incoming Image / Document from Prospect (or Driver)
+      // ------------------------------------------------------------------
+      if (message.type === "image" || message.type === "document") {
+        if (activeRental) {
+          await sendMetaWhatsAppText(
+            from,
+            "¡Recibido! 🙌 Ya le avisé al equipo de G&L MOTORS."
+          );
+          await notifyAdmins(
+            from,
+            `📎 ARCHIVO DE CHOFER ACTIVO\n${activeRental.clientName} (+${from})\nTipo: ${message.type}\n👉 https://wa.me/${from}`
+          );
+          return res.status(200).json({ ok: true, mode: "driver_media" });
+        }
 
-      // Load compact rolling history (max 4 msgs)
+        const existingLead = (await loadLead(upstash, from)) || {
+          phone: from,
+          lang: "es",
+          firstMsgAt: Date.now()
+        };
+        const lang = existingLead.lang || "es";
+        existingLead.lastUserMsgAt = Date.now();
+        existingLead.handedOff = true;
+        existingLead.stage = existingLead.stage || "details_sent";
+        await upsertLead(upstash, existingLead);
+
+        await sendMetaWhatsAppText(from, getDocsReceivedReply(lang));
+        await notifyAdmins(
+          from,
+          `📎 DOCUMENTOS RECIBIDOS (WhatsApp)\nProspecto: +${from}\nTipo: ${message.type}\n👉 Revisá y coordiná entrega: https://wa.me/${from}`
+        );
+        return res.status(200).json({ ok: true, mode: "prospect_docs" });
+      }
+
+      // ------------------------------------------------------------------
+      // Text Message Handling
+      // ------------------------------------------------------------------
+      const userText = (message.text?.body || "").trim();
+      if (!userText) return res.status(200).json({ ok: true, ignored: true });
+
+      const apiKey = process.env.GEMINI_API_KEY;
+
+      // BRANCH B: Active Driver (keep exact behavior + breakdown alert)
+      if (activeRental) {
+        if (!apiKey) return res.status(200).json({ ok: false, error: "GEMINI_API_KEY_MISSING" });
+
+        const bike = erp?.bikes?.find((b) => b.id === activeRental.bikeId);
+        const todayIso = getParaguayTodayIso();
+        const unpaidCount = countUnpaidDays(activeRental, todayIso);
+        const systemPrompt = buildDriverPrompt({
+          clientName: activeRental.clientName || "Cliente",
+          bikeName: bike?.name || "Moto 150cc",
+          plate: bike?.plate || "—",
+          unpaidCount
+        });
+
+        const histKey = `${HIST_PREFIX}${from}`;
+        const rawHist = await upstashCmd(upstash, ["GET", histKey]);
+        const history = rawHist
+          ? (typeof rawHist === "string" ? JSON.parse(rawHist) : rawHist).slice(-MAX_HISTORY_MESSAGES)
+          : [];
+
+        const aiReply = await callGemini(apiKey, systemPrompt, history, userText);
+        const finalReply =
+          aiReply ||
+          "¡Hola! Recibimos tu mensaje en G&L MOTORS. En breve te respondemos.";
+
+        await sendMetaWhatsAppText(from, finalReply);
+
+        const nextHist = [
+          ...history,
+          { role: "user", text: userText.slice(0, 300) },
+          { role: "assistant", text: finalReply.slice(0, 300) }
+        ].slice(-MAX_HISTORY_MESSAGES);
+        await upstashCmd(upstash, [
+          "SET",
+          histKey,
+          JSON.stringify(nextHist),
+          "EX",
+          String(HIST_TTL_SECONDS)
+        ]);
+
+        if (isEmergencyOrIssue(userText)) {
+          const alertMsg =
+            `⚠️ ALERTA TALLER G&L\nChofer: ${activeRental.clientName} (+${from})\n` +
+            `Moto: ${bike?.name || "—"} (${bike?.plate || "—"})\n` +
+            `Mensaje: "${userText.slice(0, 220)}"`;
+          await notifyAdmins(from, alertMsg);
+        }
+
+        return res.status(200).json({ ok: true, mode: "driver" });
+      }
+
+      // ------------------------------------------------------------------
+      // BRANCH C: Prospect State Machine (100% Moto-Only)
+      // ------------------------------------------------------------------
+      const now = Date.now();
+      const lead = (await loadLead(upstash, from)) || {
+        phone: from,
+        stage: "",
+        lang: "es",
+        firstMsgAt: now,
+        lastUserMsgAt: now,
+        handedOff: false,
+        optedOut: false
+      };
+
+      const lang = detectLang(userText, lead.lang || "es");
+      lead.lang = lang;
+      lead.lastUserMsgAt = now;
+      lead.lastUserText = userText.slice(0, 220);
+
+      // Opt-out check
+      if (isOptOut(userText)) {
+        lead.optedOut = true;
+        await upsertLead(upstash, lead);
+        await sendMetaWhatsAppText(from, getOptOutReply(lang));
+        return res.status(200).json({ ok: true, mode: "prospect_optout" });
+      }
+
+      // Stage A -> First contact
+      if (!lead.stage) {
+        if (wantsMotoDetails(userText)) {
+          await sendMotoDetailsSequence(from, lang);
+          lead.stage = "details_sent";
+          lead.detailsSentAt = now;
+          await upsertLead(upstash, lead);
+          return res.status(200).json({ ok: true, mode: "prospect_details_direct" });
+        }
+
+        await sendMetaWhatsAppText(from, getGreetingMessage(lang));
+        lead.stage = "greeted";
+        await upsertLead(upstash, lead);
+        return res.status(200).json({ ok: true, mode: "prospect_greeted" });
+      }
+
+      // Stage B -> Confirmed interest after greeting
+      if (lead.stage === "greeted") {
+        if (wantsMotoDetails(userText)) {
+          await sendMotoDetailsSequence(from, lang);
+          lead.stage = "details_sent";
+          lead.detailsSentAt = now;
+          await upsertLead(upstash, lead);
+          return res.status(200).json({ ok: true, mode: "prospect_details_sent" });
+        }
+        // Unclear answer after greeting -> politely send details anyway OR handoff to human
+        await sendMotoDetailsSequence(from, lang);
+        lead.stage = "details_sent";
+        lead.detailsSentAt = now;
+        lead.handedOff = true;
+        await upsertLead(upstash, lead);
+        await notifyAdmins(
+          from,
+          `🔔 CONSULTA PROSPECTO G&L\nProspecto: +${from}\nMensaje: "${userText.slice(0, 220)}"\n(Se le enviaron los detalles estándar)\n👉 https://wa.me/${from}`
+        );
+        return res.status(200).json({ ok: true, mode: "prospect_details_and_handoff" });
+      }
+
+      // Stage C -> Post-details: confirm simply OR trigger [HANDOFF] to admin
       const histKey = `${HIST_PREFIX}${from}`;
       const rawHist = await upstashCmd(upstash, ["GET", histKey]);
       const history = rawHist
         ? (typeof rawHist === "string" ? JSON.parse(rawHist) : rawHist).slice(-MAX_HISTORY_MESSAGES)
         : [];
 
-      const aiReply = await callGemini(apiKey, systemPrompt, history, userText);
-      const finalReply =
-        aiReply ||
-        "¡Hola! Recibimos tu mensaje en G&L MOTORS. En breve te respondemos (o escribinos para coordinar en Areguá).";
+      let needsHandoff = false;
+      let finalReply = "";
 
-      // Send reply via Official Meta API
+      if (apiKey) {
+        const aiReply = await callGemini(apiKey, buildPostDetailsPrompt(lang), history, userText);
+        if (aiReply) {
+          if (aiReply.startsWith("[HANDOFF]")) {
+            needsHandoff = true;
+            finalReply = aiReply.replace(/^\[HANDOFF\]\s*/i, "").trim();
+          } else {
+            finalReply = aiReply;
+          }
+        } else {
+          needsHandoff = true;
+        }
+      } else {
+        needsHandoff = true;
+      }
+
+      if (!finalReply) {
+        finalReply =
+          lang === "fr"
+            ? "Merci ! Je viens de prévenir le responsable pour te répondre directement dans un instant. 🙌"
+            : lang === "en"
+            ? "Thanks! I just notified the manager to reply to you directly in a moment. 🙌"
+            : "¡Gracias! Ya le avisé al encargado para que te responda directamente en breve. 🙌";
+      }
+
       await sendMetaWhatsAppText(from, finalReply);
 
-      // Save updated compact history (48h TTL)
       const nextHist = [
         ...history,
         { role: "user", text: userText.slice(0, 300) },
         { role: "assistant", text: finalReply.slice(0, 300) }
       ].slice(-MAX_HISTORY_MESSAGES);
-
       await upstashCmd(upstash, [
         "SET",
         histKey,
@@ -277,19 +601,17 @@ module.exports = async function handler(req, res) {
         String(HIST_TTL_SECONDS)
       ]);
 
-      // Notify admins privately if active driver reports breakdown/accident
-      if (activeRental && isEmergencyOrIssue(userText)) {
-        const alertMsg = `⚠️ ALERTA TALLER G&L\nChofer: ${activeRental.clientName} (+${from})\nMoto: ${bike?.name || "—"} (${bike?.plate || "—"})\nMensaje: "${userText.slice(0, 220)}"`;
-        for (const adminPhone of getAdminPhones()) {
-          if (!phonesMatch(adminPhone, from)) {
-            await sendMetaWhatsAppText(adminPhone, alertMsg);
-          }
-        }
+      if (needsHandoff) {
+        lead.handedOff = true;
+        await notifyAdmins(
+          from,
+          `🔔 RELEVO WHATSAPP G&L\nProspecto: +${from}\nMensaje: "${userText.slice(0, 260)}"\n👉 Tomar el relevo: https://wa.me/${from}`
+        );
       }
 
-      return res.status(200).json({ ok: true, mode });
+      await upsertLead(upstash, lead);
+      return res.status(200).json({ ok: true, mode: needsHandoff ? "prospect_handoff" : "prospect_post_details" });
     } catch (err) {
-      // Always return 200 to Meta so webhook isn't retried aggressively
       return res.status(200).json({ ok: false, error: err.message });
     }
   }
