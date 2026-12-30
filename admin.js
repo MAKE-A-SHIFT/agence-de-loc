@@ -2442,7 +2442,7 @@ function printLegalContract(rentalId) {
       </div>
       <h1>CONTRATO DE LOCACIÓN DE MOTOCICLETA — G&amp;L MOTORS E.A.S.</h1>
       <div class="box">
-        <strong>LOCADOR :</strong> G&amp;L MOTORS E.A.S. (Representante Legal : Adán Andrés Pereira Escobar, C.I. 4.274.384), domiciliada en Av. Gobernador Irala, Cacique Areguá, Paraguay. Tel: +595 995 620 416.<br/>
+        <strong>LOCADOR :</strong> G&amp;L MOTORS E.A.S. (Representante Legal : Adán Andrés Pereira Escobar, C.I. 4.274.384), domiciliada en Av. Gobernador Irala, Cacique Areguá, Paraguay. Tel: +595 985 887 271.<br/>
         <strong>LOCATARIO (CONDUCTOR) :</strong> ${escapeHtml(rental.clientName)} | C.I./Pasaporte N° : <strong>${escapeHtml(rental.clientCi)}</strong> | Tel : ${escapeHtml(rental.clientPhone)} | Domicilio : ${escapeHtml(rental.clientAddress || "A completar")}.
       </div>
       <div class="box">
@@ -2914,7 +2914,7 @@ function printDailyReceipt(rentalId, dateStr) {
       <div class="card">
         <div style="text-align:center; margin-bottom:18px;">
           <div style="font-weight:800; font-size:17px;">G&amp;L MOTORS E.A.S.</div>
-          <div style="font-size:11px; color:#6b7280;">Av. Gobernador Irala, Cacique Areguá • +595 995 620 416</div>
+          <div style="font-size:11px; color:#6b7280;">Av. Gobernador Irala, Cacique Areguá • +595 985 887 271</div>
           <div style="margin-top:10px;"><span class="badge">PAGO CONFIRMADO • ${receiptNo}</span></div>
           <div class="total">${formatGs(total)}</div>
           <div style="font-size:11px; color:#6b7280;">Alquiler diario • ${formatDateFr(dateStr)}</div>

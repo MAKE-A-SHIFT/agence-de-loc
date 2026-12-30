@@ -2,7 +2,7 @@
    G&L MOTORS - Multi-Currency (50k / 350k / 1.4M PYG), Bolt Estimator & Checkout
    ========================================================================== */
 
-const WHATSAPP_NUMBER = "595995620416";
+const WHATSAPP_NUMBER = "595985887271";
 
 // Official Base Rates in Paraguayan Guaraníes (PYG)
 const BASE_PRICES_PYG = {
