@@ -224,6 +224,14 @@ let calendarYear = new Date().getFullYear();
 let calendarMonth = new Date().getMonth(); // 0-indexed
 let cloudSyncState = "checking"; // checking | ok | saving | pulling | not_configured | offline
 
+// Camera scanner, pending onboarding docs & invoice scan state
+let cameraStream = null;
+let cameraFacingMode = "environment";
+let cameraSession = null;
+let cameraCapturedDataUrl = "";
+let pendingOnboardingDocs = [];
+let pendingRepuestoScan = null;
+
 let growthChart = null;
 let ratioChart = null;
 let repuestosChart = null;
@@ -307,6 +315,22 @@ async function pushToCloud() {
   if (isSyncingNow) return;
   isSyncingNow = true;
   try {
+    // Strip redundant heavy dataUrls for files safely archived in isolated /api/file keys
+    const slimState = {
+      ...erpState,
+      rentals: (erpState.rentals || []).map((r) => ({
+        ...r,
+        documents: (r.documents || []).map((d) =>
+          d.cloudFileId ? { ...d, dataUrl: "" } : d
+        )
+      })),
+      repuestos: (erpState.repuestos || []).map((rep) =>
+        rep.invoiceScan && rep.invoiceScan.cloudFileId
+          ? { ...rep, invoiceScan: { ...rep.invoiceScan, dataUrl: "" } }
+          : rep
+      )
+    };
+
     let res = await fetch(CLOUD_API_URL, {
       method: "PUT",
       cache: "no-store",
@@ -314,7 +338,7 @@ async function pushToCloud() {
         "Content-Type": "application/json",
         "x-admin-pass": ADMIN_PASS
       },
-      body: JSON.stringify({ data: erpState })
+      body: JSON.stringify({ data: slimState })
     });
 
     if (res.status === 503) {
@@ -322,11 +346,11 @@ async function pushToCloud() {
       return;
     }
 
-    // If payload is rejected as too large (413) due to many documents, strip large binaries cleanly so finances/fleet always sync
+    // Fallback safety for legacy un-migrated big inline dataUrls so finances/fleet always sync
     if (res.status === 413) {
       const lightweightState = {
-        ...erpState,
-        rentals: erpState.rentals.map((r) => ({
+        ...slimState,
+        rentals: slimState.rentals.map((r) => ({
           ...r,
           documents: (r.documents || []).map((d) => ({
             ...d,
@@ -802,11 +826,18 @@ function renderPart1Finance(stats) {
           rep.method === "transferencia"
             ? `<span class="text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded font-bold">🏦 ${escapeHtml(t("ratio_bank"))}</span>`
             : `<span class="text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded font-bold">💵 ${escapeHtml(t("ratio_cash"))}</span>`;
+        const scanBadge =
+          rep.invoiceScan
+            ? `<button type="button" onclick="viewRepuestoInvoiceScan('${rep.id}')" title="${escapeHtml(t("dnit_btn_view_scan"))}" class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold cursor-pointer hover:bg-amber-200">🧾</button>`
+            : "";
         return `
           <div class="flex-shrink-0 w-60 rounded-2xl border border-gray-200 bg-gray-50 p-3 text-xs space-y-1.5">
             <div class="flex items-center justify-between gap-2">
               <span class="font-bold text-gray-900 truncate">${escapeHtml(rep.description)}</span>
-              <button type="button" onclick="deleteRepuesto('${rep.id}')" class="text-gray-400 hover:text-red-600 cursor-pointer">✕</button>
+              <div class="flex items-center gap-1 shrink-0">
+                ${scanBadge}
+                <button type="button" onclick="deleteRepuesto('${rep.id}')" class="text-gray-400 hover:text-red-600 cursor-pointer">✕</button>
+              </div>
             </div>
             <div class="flex items-center justify-between">
               <span class="font-black text-amber-700">${formatGs(rep.amount)}</span>
@@ -1506,6 +1537,9 @@ function renderHistorySection() {
       const bike = item.bike;
       const catLabel = g.category || "Repuesto";
       const methodLabel = g.method === "transferencia" ? `🏦 ${t("ratio_bank")}` : `💵 ${t("ratio_cash")}`;
+      const scanBtn = g.invoiceScan
+        ? `<button type="button" onclick="viewRepuestoInvoiceScan('${g.id}')" class="px-2.5 py-1.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold cursor-pointer">🧾</button>`
+        : "";
       return `
         <div class="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-[#FAFAFC] transition-colors">
           <div class="flex items-center gap-3 min-w-[220px]">
@@ -1514,14 +1548,16 @@ function renderHistorySection() {
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="font-bold text-sm text-gray-900">${escapeHtml(g.description)}</span>
                 <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">${escapeHtml(catLabel)}</span>
+                ${g.invoiceNumber ? `<span class="text-[10px] text-gray-400 font-semibold">#${escapeHtml(g.invoiceNumber)}</span>` : ""}
               </div>
               <p class="text-xs text-gray-500">
-                ${bike ? escapeHtml(bike.name) : escapeHtml(t("general_workshop"))} • ${formatDateFr(g.date)} • ${escapeHtml(methodLabel)}
+                ${bike ? escapeHtml(bike.name) : escapeHtml(t("general_workshop"))} • ${formatDateFr(g.date)} • ${escapeHtml(methodLabel)}${g.supplierName ? ` • ${escapeHtml(g.supplierName)}` : ""}
               </p>
             </div>
           </div>
           <div class="flex items-center gap-2">
             <span class="font-bold text-sm text-amber-700 tabular-nums">- ${formatGs(g.amount)}</span>
+            ${scanBtn}
             <button type="button" onclick="openEditRepuestoModal('${g.id}')" class="px-3 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-gray-200 text-gray-900 text-[11px] font-semibold cursor-pointer">
               ✏️ ${escapeHtml(t("btn_edit"))}
             </button>
@@ -1637,7 +1673,12 @@ function openModal(id) {
 
 function closeModal(id) {
   document.getElementById(id)?.classList.add("hidden");
-  document.body.style.overflow = "";
+  const openOverlay = Array.from(document.querySelectorAll(".fixed.inset-0")).some(
+    (el) => el.id !== "admin-lock-overlay" && !el.classList.contains("hidden")
+  );
+  if (!openOverlay) {
+    document.body.style.overflow = "";
+  }
 }
 
 function populateSelectDropdowns() {
@@ -1824,6 +1865,8 @@ function openRentalModal(defaultBikeId = "", defaultType = "active") {
   document.getElementById("rental-client-address").value = "";
   document.getElementById("rental-first-pay-status").value = "pending";
   document.getElementById("rental-deposit").value = "0";
+  pendingOnboardingDocs = [];
+  renderOnboardingDocsList();
 
   openModal("rental-modal");
 }
@@ -1865,9 +1908,10 @@ function submitRentalForm(e) {
     status,
     gpsCutTriggered: false,
     payments,
-    documents: []
+    documents: [...pendingOnboardingDocs]
   };
 
+  pendingOnboardingDocs = [];
   erpState.rentals.push(newRental);
   if (status === "active") {
     const bike = erpState.bikes.find((b) => b.id === bikeId);
@@ -1883,6 +1927,22 @@ function submitRentalForm(e) {
   openContractDocsModal(newRental.id);
 }
 
+function resetRepuestoFiscalFields() {
+  const s = document.getElementById("repuesto-supplier");
+  const r = document.getElementById("repuesto-ruc");
+  const n = document.getElementById("repuesto-invoice-num");
+  const tb = document.getElementById("repuesto-timbrado");
+  const st = document.getElementById("repuesto-ocr-status");
+  if (s) s.value = "";
+  if (r) r.value = "";
+  if (n) n.value = "";
+  if (tb) tb.value = "";
+  if (st) {
+    st.textContent = "";
+    st.className = "hidden rounded-xl px-3 py-2 text-[11px] font-semibold";
+  }
+}
+
 function openRepuestoModal(defaultBikeId = "") {
   populateSelectDropdowns();
   document.getElementById("repuesto-modal-title").textContent = t("modal_rep_title");
@@ -1894,6 +1954,9 @@ function openRepuestoModal(defaultBikeId = "") {
   document.getElementById("repuesto-amount").value = "";
   document.getElementById("repuesto-method").value = "cash";
   document.getElementById("repuesto-date").value = getTodayIso();
+  resetRepuestoFiscalFields();
+  pendingRepuestoScan = null;
+  renderRepuestoScanPreview();
   openModal("repuesto-modal");
 }
 
@@ -1909,6 +1972,13 @@ function openEditRepuestoModal(repId) {
   document.getElementById("repuesto-amount").value = rep.amount || 0;
   document.getElementById("repuesto-method").value = rep.method || "cash";
   document.getElementById("repuesto-date").value = rep.date || getTodayIso();
+  resetRepuestoFiscalFields();
+  document.getElementById("repuesto-supplier").value = rep.supplierName || "";
+  document.getElementById("repuesto-ruc").value = rep.supplierRuc || "";
+  document.getElementById("repuesto-invoice-num").value = rep.invoiceNumber || "";
+  document.getElementById("repuesto-timbrado").value = rep.timbrado || "";
+  pendingRepuestoScan = rep.invoiceScan ? { ...rep.invoiceScan } : null;
+  renderRepuestoScanPreview();
   openModal("repuesto-modal");
 }
 
@@ -1921,7 +1991,12 @@ function submitRepuestoForm(e) {
     description: document.getElementById("repuesto-desc").value.trim(),
     amount: Number(document.getElementById("repuesto-amount").value) || 0,
     method: document.getElementById("repuesto-method").value,
-    date: document.getElementById("repuesto-date").value || getTodayIso()
+    date: document.getElementById("repuesto-date").value || getTodayIso(),
+    supplierName: document.getElementById("repuesto-supplier").value.trim(),
+    supplierRuc: document.getElementById("repuesto-ruc").value.trim(),
+    invoiceNumber: document.getElementById("repuesto-invoice-num").value.trim(),
+    timbrado: document.getElementById("repuesto-timbrado").value.trim(),
+    invoiceScan: pendingRepuestoScan ? { ...pendingRepuestoScan } : null
   };
 
   if (id) {
@@ -1930,12 +2005,17 @@ function submitRepuestoForm(e) {
   } else {
     erpState.repuestos.push({ id: `rep-${Date.now()}`, ...payload });
   }
+  pendingRepuestoScan = null;
   closeModal("repuesto-modal");
   saveState();
 }
 
 function deleteRepuesto(repId) {
   if (!confirm(t("confirm_delete_rep"))) return;
+  const target = erpState.repuestos.find((r) => r.id === repId);
+  if (target?.invoiceScan?.cloudFileId) {
+    deleteFileFromCloud(target.invoiceScan.cloudFileId);
+  }
   erpState.repuestos = erpState.repuestos.filter((r) => r.id !== repId);
   saveState();
 }
@@ -2087,15 +2167,16 @@ function renderDocsFilesList(rental) {
 
   grid.innerHTML = docs
     .map((doc) => {
-      const isImg = (doc.mimeType || "").startsWith("image/") && doc.dataUrl;
+      const previewSrc = doc.thumbUrl || doc.dataUrl || "";
+      const isImg = (doc.mimeType || "").startsWith("image/") && previewSrc;
       return `
         <div class="rounded-2xl bg-white border border-gray-200 p-3 flex items-center gap-3 shadow-2xs">
           <div class="w-14 h-14 rounded-xl bg-gray-100 border border-gray-200 overflow-hidden flex items-center justify-center flex-shrink-0">
-            ${isImg ? `<img src="${doc.dataUrl}" alt="${escapeHtml(doc.name)}" class="w-full h-full object-cover" />` : `<span class="text-2xl">📄</span>`}
+            ${isImg ? `<img src="${previewSrc}" alt="${escapeHtml(doc.name)}" class="w-full h-full object-cover" />` : `<span class="text-2xl">📄</span>`}
           </div>
           <div class="min-w-0 flex-1 text-xs space-y-1">
             <p class="font-extrabold text-gray-900 truncate">${escapeHtml(doc.docType)}</p>
-            <p class="text-[11px] text-gray-500 truncate">${escapeHtml(doc.name)}</p>
+            <p class="text-[11px] text-gray-500 truncate">${escapeHtml(doc.name)}${doc.cloudFileId ? " ☁️" : ""}</p>
             <div class="flex items-center gap-2 pt-1">
               <button type="button" onclick="viewStoredDocument('${rental.id}', '${doc.id}')" class="px-2.5 py-1 rounded-lg bg-gray-900 text-white text-[10px] font-bold cursor-pointer">${escapeHtml(t("btn_view"))}</button>
               <button type="button" onclick="downloadStoredDocument('${rental.id}', '${doc.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 text-[10px] font-bold cursor-pointer">${escapeHtml(t("btn_download"))}</button>
@@ -2108,42 +2189,146 @@ function renderDocsFilesList(rental) {
     .join("");
 }
 
-function compressImageDataUrl(file) {
+function resizeDataUrl(rawDataUrl, mimeType, maxDim, quality) {
   return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const rawDataUrl = ev.target.result;
-      if (!file.type.startsWith("image/")) {
-        resolve({ rawDataUrl, syncedDataUrl: rawDataUrl });
-        return;
-      }
-      const img = new Image();
-      img.onload = () => {
-        const maxDim = 900;
-        let w = img.width;
-        let h = img.height;
-        if (w > maxDim || h > maxDim) {
-          if (w > h) {
-            h = Math.round((h * maxDim) / w);
-            w = maxDim;
-          } else {
-            w = Math.round((w * maxDim) / h);
-            h = maxDim;
-          }
+    if (!String(mimeType || "").startsWith("image/")) {
+      resolve(rawDataUrl);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      let w = img.width;
+      let h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w > h) {
+          h = Math.round((h * maxDim) / w);
+          w = maxDim;
+        } else {
+          w = Math.round((w * maxDim) / h);
+          h = maxDim;
         }
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        ctx.drawImage(img, 0, 0, w, h);
-        const compressed = canvas.toDataURL("image/jpeg", 0.65);
-        resolve({ rawDataUrl, syncedDataUrl: compressed });
-      };
-      img.onerror = () => resolve({ rawDataUrl, syncedDataUrl: rawDataUrl });
-      img.src = rawDataUrl;
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL("image/jpeg", quality));
     };
-    reader.readAsDataURL(file);
+    img.onerror = () => resolve(rawDataUrl);
+    img.src = rawDataUrl;
   });
+}
+
+async function compressImageVariants(fileOrDataUrl, explicitMime) {
+  let rawDataUrl = "";
+  let mimeType = explicitMime || "image/jpeg";
+  if (typeof fileOrDataUrl === "string") {
+    rawDataUrl = fileOrDataUrl;
+    const m = /^data:([^;]+);base64,/.exec(rawDataUrl);
+    if (m) mimeType = m[1];
+  } else {
+    mimeType = fileOrDataUrl.type || "image/jpeg";
+    rawDataUrl = await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = (ev) => resolve(ev.target.result);
+      reader.readAsDataURL(fileOrDataUrl);
+    });
+  }
+
+  if (!mimeType.startsWith("image/")) {
+    return { rawDataUrl, fullDataUrl: rawDataUrl, thumbUrl: "", fallbackDataUrl: "" };
+  }
+  const [fullDataUrl, thumbUrl, fallbackDataUrl] = await Promise.all([
+    resizeDataUrl(rawDataUrl, mimeType, 1400, 0.78),
+    resizeDataUrl(rawDataUrl, mimeType, 220, 0.55),
+    resizeDataUrl(rawDataUrl, mimeType, 900, 0.6)
+  ]);
+  return { rawDataUrl, fullDataUrl, thumbUrl, fallbackDataUrl };
+}
+
+function compressImageDataUrl(file) {
+  return compressImageVariants(file).then(({ rawDataUrl, fallbackDataUrl }) => ({
+    rawDataUrl,
+    syncedDataUrl: fallbackDataUrl || rawDataUrl
+  }));
+}
+
+async function uploadFileToCloud(fileId, fullDataUrl, mimeType, name) {
+  try {
+    const res = await fetch("/api/file", {
+      method: "POST",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-pass": ADMIN_PASS
+      },
+      body: JSON.stringify({ id: fileId, dataUrl: fullDataUrl, mimeType, name })
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchFileFromCloud(fileId) {
+  try {
+    const res = await fetch(`/api/file?id=${encodeURIComponent(fileId)}`, {
+      method: "GET",
+      cache: "no-store",
+      headers: { "x-admin-pass": ADMIN_PASS }
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data?.dataUrl) {
+      await saveFileToIdb(fileId, data.dataUrl).catch(() => {});
+      return data.dataUrl;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function deleteFileFromCloud(fileId) {
+  if (!fileId) return;
+  fetch(`/api/file?id=${encodeURIComponent(fileId)}`, {
+    method: "DELETE",
+    cache: "no-store",
+    headers: { "x-admin-pass": ADMIN_PASS }
+  }).catch(() => {});
+}
+
+async function resolveFileDataUrl(record) {
+  if (!record) return null;
+  const fromIdb = await getFileFromIdb(record.id).catch(() => null);
+  if (fromIdb) return fromIdb;
+  if (record.cloudFileId) {
+    const fromCloud = await fetchFileFromCloud(record.cloudFileId);
+    if (fromCloud) return fromCloud;
+  }
+  if (record.dataUrl) return record.dataUrl;
+  return record.thumbUrl || null;
+}
+
+async function persistScannedFileRecord({ idPrefix = "doc", name, docType, mimeType, source }) {
+  const fileId = `${idPrefix}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const { fullDataUrl, thumbUrl, fallbackDataUrl } = await compressImageVariants(source, mimeType);
+  await saveFileToIdb(fileId, fullDataUrl).catch(() => {});
+  const uploaded = await uploadFileToCloud(fileId, fullDataUrl, mimeType || "image/jpeg", name);
+  return {
+    record: {
+      id: fileId,
+      name,
+      docType,
+      mimeType: mimeType || "image/jpeg",
+      cloudFileId: uploaded ? fileId : "",
+      thumbUrl: thumbUrl || "",
+      dataUrl: uploaded ? "" : fallbackDataUrl,
+      uploadedAt: new Date().toISOString()
+    },
+    fullDataUrl
+  };
 }
 
 async function handleDocumentUpload(e) {
@@ -2156,18 +2341,14 @@ async function handleDocumentUpload(e) {
   if (!rental.documents) rental.documents = [];
 
   for (const file of files) {
-    const docId = `doc-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    const { rawDataUrl, syncedDataUrl } = await compressImageDataUrl(file);
-    await saveFileToIdb(docId, rawDataUrl);
-
-    rental.documents.push({
-      id: docId,
+    const { record } = await persistScannedFileRecord({
+      idPrefix: "doc",
       name: file.name,
       docType,
       mimeType: file.type || "image/jpeg",
-      dataUrl: syncedDataUrl,
-      uploadedAt: new Date().toISOString()
+      source: file
     });
+    rental.documents.push(record);
   }
 
   e.target.value = "";
@@ -2175,28 +2356,32 @@ async function handleDocumentUpload(e) {
   renderDocsFilesList(rental);
 }
 
+async function showDataUrlInViewer(title, mimeType, fileName, dataUrl) {
+  if (!dataUrl) {
+    alert(t("cloud_file_missing"));
+    return;
+  }
+  document.getElementById("viewer-doc-name").textContent = title;
+  const dlBtn = document.getElementById("viewer-doc-download");
+  dlBtn.href = dataUrl;
+  dlBtn.download = fileName || "document";
+
+  const content = document.getElementById("viewer-doc-content");
+  if ((mimeType || "").includes("pdf")) {
+    content.innerHTML = `<iframe src="${dataUrl}" class="w-full h-full min-h-[75vh] rounded-xl bg-white"></iframe>`;
+  } else {
+    content.innerHTML = `<img src="${dataUrl}" alt="${escapeHtml(fileName)}" class="max-h-[82vh] max-w-full object-contain rounded-xl shadow-2xl" />`;
+  }
+  openModal("doc-viewer-modal");
+}
+
 async function viewStoredDocument(rentalId, docId) {
   const rental = erpState.rentals.find((r) => r.id === rentalId);
   const doc = rental?.documents?.find((d) => d.id === docId);
   if (!doc) return;
 
-  const fullDataUrl = (await getFileFromIdb(docId)) || doc.dataUrl;
-  if (!fullDataUrl) {
-    alert("Archivo grande archivado en el dispositivo original / Large file archived on original device.");
-    return;
-  }
-  document.getElementById("viewer-doc-name").textContent = `${doc.docType} — ${doc.name}`;
-  const dlBtn = document.getElementById("viewer-doc-download");
-  dlBtn.href = fullDataUrl;
-  dlBtn.download = doc.name || "document";
-
-  const content = document.getElementById("viewer-doc-content");
-  if ((doc.mimeType || "").includes("pdf")) {
-    content.innerHTML = `<iframe src="${fullDataUrl}" class="w-full h-full min-h-[75vh] rounded-xl bg-white"></iframe>`;
-  } else {
-    content.innerHTML = `<img src="${fullDataUrl}" alt="${escapeHtml(doc.name)}" class="max-h-[82vh] max-w-full object-contain rounded-xl shadow-2xl" />`;
-  }
-  openModal("doc-viewer-modal");
+  const fullDataUrl = await resolveFileDataUrl(doc);
+  await showDataUrlInViewer(`${doc.docType} — ${doc.name}`, doc.mimeType, doc.name, fullDataUrl);
 }
 
 async function downloadStoredDocument(rentalId, docId) {
@@ -2204,9 +2389,9 @@ async function downloadStoredDocument(rentalId, docId) {
   const doc = rental?.documents?.find((d) => d.id === docId);
   if (!doc) return;
 
-  const fullDataUrl = (await getFileFromIdb(docId)) || doc.dataUrl;
+  const fullDataUrl = await resolveFileDataUrl(doc);
   if (!fullDataUrl) {
-    alert("Archivo grande archivado en el dispositivo original / Large file archived on original device.");
+    alert(t("cloud_file_missing"));
     return;
   }
   const a = document.createElement("a");
@@ -2221,6 +2406,8 @@ function deleteStoredDocument(rentalId, docId) {
   if (!confirm(t("confirm_delete_doc"))) return;
   const rental = erpState.rentals.find((r) => r.id === rentalId);
   if (!rental) return;
+  const target = (rental.documents || []).find((d) => d.id === docId);
+  if (target?.cloudFileId) deleteFileFromCloud(target.cloudFileId);
   rental.documents = (rental.documents || []).filter((d) => d.id !== docId);
   saveState();
   renderDocsFilesList(rental);
@@ -2364,6 +2551,11 @@ function getDnitMonthData(ym) {
       id: rep.id,
       date: d,
       description: rep.description || "Repuesto",
+      supplierName: rep.supplierName || "",
+      supplierRuc: rep.supplierRuc || "",
+      invoiceNumber: rep.invoiceNumber || "",
+      timbrado: rep.timbrado || "",
+      invoiceScan: rep.invoiceScan || null,
       bikeName: bike?.name || t("general_workshop"),
       method: rep.method === "transferencia" ? "Transferencia SIPAP" : "Efectivo",
       total,
@@ -2475,6 +2667,55 @@ function renderDnitFiscalModule() {
       `;
     }
   }
+
+  const elPurchasesPreview = document.getElementById("dnit-purchases-preview");
+  if (elPurchasesPreview) {
+    if (data.purchases.length === 0) {
+      elPurchasesPreview.innerHTML = `<p class="px-4 py-5 text-xs text-gray-400 text-center italic">${escapeHtml(t("dnit_no_purchases"))}</p>`;
+    } else {
+      elPurchasesPreview.innerHTML = `
+        <table class="w-full text-left text-xs border-collapse">
+          <thead class="bg-amber-50/70 text-[10px] uppercase tracking-wider text-amber-900 sticky top-0">
+            <tr>
+              <th class="py-2.5 px-4 font-semibold">Fecha</th>
+              <th class="py-2.5 px-3 font-semibold">Concepto / Proveedor</th>
+              <th class="py-2.5 px-3 font-semibold">RUC / Factura</th>
+              <th class="py-2.5 px-3 font-semibold text-right">IVA 10%</th>
+              <th class="py-2.5 px-3 font-semibold text-right">Total</th>
+              <th class="py-2.5 px-4 text-right font-semibold">Scan</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100">
+            ${data.purchases
+              .map(
+                (p) => `
+              <tr class="hover:bg-amber-50/40 transition-colors">
+                <td class="py-2.5 px-4 whitespace-nowrap tabular-nums text-gray-600">${formatDateFr(p.date)}</td>
+                <td class="py-2.5 px-3">
+                  <div class="font-semibold text-gray-900">${escapeHtml(p.description)}</div>
+                  <div class="text-[10px] text-gray-500">${escapeHtml(p.supplierName || p.bikeName)}</div>
+                </td>
+                <td class="py-2.5 px-3 whitespace-nowrap text-[11px] text-gray-600">
+                  ${p.supplierRuc ? `<div>RUC ${escapeHtml(p.supplierRuc)}</div>` : ""}
+                  ${p.invoiceNumber ? `<div class="text-[10px] text-gray-400">#${escapeHtml(p.invoiceNumber)}</div>` : `<span class="text-gray-300">—</span>`}
+                </td>
+                <td class="py-2.5 px-3 text-right tabular-nums text-gray-600">${formatGs(p.iva)}</td>
+                <td class="py-2.5 px-3 text-right tabular-nums font-bold text-amber-800">${formatGs(p.total)}</td>
+                <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                  ${
+                    p.invoiceScan
+                      ? `<button type="button" onclick="viewRepuestoInvoiceScan('${p.id}')" class="px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-950 text-[10px] font-bold cursor-pointer">👁️ ${escapeHtml(t("dnit_btn_view_scan"))}</button>`
+                      : `<button type="button" onclick="attachScanToExistingRepuesto('${p.id}')" class="px-2.5 py-1 rounded-full bg-gray-900 hover:bg-gray-800 text-white text-[10px] font-bold cursor-pointer">📷 ${escapeHtml(t("dnit_btn_attach_scan"))}</button>`
+                  }
+                </td>
+              </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>
+      `;
+    }
+  }
 }
 
 function downloadCsvFile(filename, rows) {
@@ -2519,19 +2760,24 @@ function exportDnitPurchasesCsv() {
   const ym = document.getElementById("dnit-month-picker")?.value || getCurrentYm();
   const data = getDnitMonthData(ym);
   const rows = [
-    ["TIPO_REGISTRO", "FECHA", "CONCEPTO", "MOTO", "MEDIO_PAGO", "GRAVADA_10_PYG", "IVA_10_PYG", "TOTAL_PYG", "IMPUTA_IVA"],
+    ["TIPO_REGISTRO", "FECHA", "PROVEEDOR", "RUC_PROVEEDOR", "NRO_FACTURA", "TIMBRADO", "CONCEPTO", "MOTO", "MEDIO_PAGO", "GRAVADA_10_PYG", "IVA_10_PYG", "TOTAL_PYG", "IMPUTA_IVA", "SCAN_ADJ"],
     ...data.purchases.map((p) => [
       "2",
       formatDateFr(p.date),
+      p.supplierName || "",
+      p.supplierRuc || "",
+      p.invoiceNumber || "",
+      p.timbrado || "",
       p.description,
       p.bikeName,
       p.method,
       p.gravada,
       p.iva,
       p.total,
-      "S"
+      "S",
+      p.invoiceScan ? "SI" : "NO"
     ]),
-    ["TOTAL", ym, "", "", "", data.totalPurchasesGravada, data.ivaCredito, data.totalPurchases, ""]
+    ["TOTAL", ym, "", "", "", "", "", "", "", data.totalPurchasesGravada, data.ivaCredito, data.totalPurchases, "", ""]
   ];
   downloadCsvFile(`GLMOTORS_DNIT_RG90_COMPRAS_${ym}.csv`, rows);
 }
@@ -2608,17 +2854,17 @@ function printDnitMonthlyReport() {
       </table>
       <h2>Libro de Compras / Repuestos (${data.purchases.length} operaciones)</h2>
       <table>
-        <thead><tr><th>Fecha</th><th>Descripción</th><th>Moto</th><th>Pago</th><th class="num">Gravada 10%</th><th class="num">IVA 10%</th><th class="num">Total</th></tr></thead>
+        <thead><tr><th>Fecha</th><th>Proveedor / RUC</th><th>Factura</th><th>Descripción</th><th>Pago</th><th class="num">Gravada 10%</th><th class="num">IVA 10%</th><th class="num">Total</th></tr></thead>
         <tbody>
           ${
             data.purchases.length
               ? data.purchases
                   .map(
                     (p) =>
-                      `<tr><td>${formatDateFr(p.date)}</td><td>${escapeHtml(p.description)}</td><td>${escapeHtml(p.bikeName)}</td><td>${escapeHtml(p.method)}</td><td class="num">${formatGs(p.gravada)}</td><td class="num">${formatGs(p.iva)}</td><td class="num"><strong>${formatGs(p.total)}</strong></td></tr>`
+                      `<tr><td>${formatDateFr(p.date)}</td><td>${escapeHtml(p.supplierName || "—")}${p.supplierRuc ? `<br/><small>${escapeHtml(p.supplierRuc)}</small>` : ""}</td><td>${escapeHtml(p.invoiceNumber || "—")}${p.timbrado ? `<br/><small>T:${escapeHtml(p.timbrado)}</small>` : ""}</td><td>${escapeHtml(p.description)}${p.invoiceScan ? " [Scan ✓]" : ""}</td><td>${escapeHtml(p.method)}</td><td class="num">${formatGs(p.gravada)}</td><td class="num">${formatGs(p.iva)}</td><td class="num"><strong>${formatGs(p.total)}</strong></td></tr>`
                   )
                   .join("")
-              : `<tr><td colspan="7" class="muted">Sin compras registradas en este período.</td></tr>`
+              : `<tr><td colspan="8" class="muted">Sin compras registradas en este período.</td></tr>`
           }
         </tbody>
       </table>
@@ -2926,6 +3172,425 @@ function submitEditRentalForm(e) {
 
   closeModal("edit-rental-modal");
   saveState();
+}
+
+// ==========================================================================
+// 13D. BUILT-IN CAMERA SCANNER, ISOLATED CLOUD FILES & GEMINI OCR AUTO-FILL
+// ==========================================================================
+async function runGeminiOcr(mode, dataUrl) {
+  try {
+    const res = await fetch("/api/ocr", {
+      method: "POST",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-pass": ADMIN_PASS
+      },
+      body: JSON.stringify({ mode, dataUrl })
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (res.status === 503 && payload?.error === "GEMINI_NOT_CONFIGURED") {
+      return { ok: false, reason: "not_configured" };
+    }
+    if (!res.ok || !payload?.ok) {
+      return { ok: false, reason: "failed" };
+    }
+    return { ok: true, extracted: payload.extracted || {} };
+  } catch {
+    return { ok: false, reason: "failed" };
+  }
+}
+
+function setCameraUiMode(mode) {
+  const video = document.getElementById("camera-video");
+  const preview = document.getElementById("camera-preview-img");
+  const guides = document.getElementById("camera-frame-guides");
+  const fallback = document.getElementById("camera-fallback-msg");
+  const liveCtrl = document.getElementById("camera-controls-live");
+  const reviewCtrl = document.getElementById("camera-controls-review");
+  const badge = document.getElementById("camera-ocr-badge");
+
+  if (badge) badge.classList.add("hidden");
+  if (mode === "review") {
+    video?.classList.add("hidden");
+    guides?.classList.add("hidden");
+    fallback?.classList.add("hidden");
+    preview?.classList.remove("hidden");
+    liveCtrl?.classList.add("hidden");
+    reviewCtrl?.classList.remove("hidden");
+  } else {
+    preview?.classList.add("hidden");
+    video?.classList.remove("hidden");
+    guides?.classList.remove("hidden");
+    fallback?.classList.add("hidden");
+    reviewCtrl?.classList.add("hidden");
+    liveCtrl?.classList.remove("hidden");
+  }
+}
+
+function stopCameraStream() {
+  if (cameraStream) {
+    cameraStream.getTracks().forEach((tr) => tr.stop());
+    cameraStream = null;
+  }
+  const video = document.getElementById("camera-video");
+  if (video) video.srcObject = null;
+}
+
+async function startCameraStream() {
+  stopCameraStream();
+  const video = document.getElementById("camera-video");
+  const fallback = document.getElementById("camera-fallback-msg");
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    fallback?.classList.remove("hidden");
+    return;
+  }
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: cameraFacingMode },
+        width: { ideal: 1600 },
+        height: { ideal: 1200 }
+      },
+      audio: false
+    });
+    if (video) {
+      video.srcObject = cameraStream;
+      await video.play().catch(() => {});
+    }
+    fallback?.classList.add("hidden");
+  } catch {
+    fallback?.classList.remove("hidden");
+  }
+}
+
+function openCameraScanner(session) {
+  cameraSession = session;
+  cameraCapturedDataUrl = "";
+  const isInvoice = session.kind === "invoice";
+
+  document.getElementById("cam-modal-title").textContent = isInvoice
+    ? t("cam_title_invoice")
+    : `${t("cam_title_doc")} — ${session.docType || ""}`;
+  document.getElementById("cam-modal-subtitle").textContent = isInvoice
+    ? t("cam_sub_invoice")
+    : t("cam_sub_doc");
+  document.getElementById("camera-legal-text").textContent = isInvoice
+    ? t("cam_legal_invoice")
+    : t("cam_legal_doc");
+
+  setCameraUiMode("live");
+  openModal("camera-scanner-modal");
+  startCameraStream();
+}
+
+function closeCameraScanner() {
+  stopCameraStream();
+  cameraCapturedDataUrl = "";
+  cameraSession = null;
+  closeModal("camera-scanner-modal");
+}
+
+function switchCameraFacing() {
+  cameraFacingMode = cameraFacingMode === "environment" ? "user" : "environment";
+  startCameraStream();
+}
+
+function triggerCameraFileFallback() {
+  const inp = document.getElementById("camera-file-fallback");
+  if (inp) {
+    inp.value = "";
+    inp.click();
+  }
+}
+
+function handleCameraFallbackFile(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    cameraCapturedDataUrl = ev.target.result;
+    stopCameraStream();
+    const preview = document.getElementById("camera-preview-img");
+    if (preview) preview.src = cameraCapturedDataUrl;
+    setCameraUiMode("review");
+  };
+  reader.readAsDataURL(file);
+}
+
+function captureCameraPhoto() {
+  const video = document.getElementById("camera-video");
+  if (!video || !video.videoWidth || !video.videoHeight) {
+    triggerCameraFileFallback();
+    return;
+  }
+  const maxDim = 1600;
+  let w = video.videoWidth;
+  let h = video.videoHeight;
+  if (w > maxDim || h > maxDim) {
+    if (w > h) {
+      h = Math.round((h * maxDim) / w);
+      w = maxDim;
+    } else {
+      w = Math.round((w * maxDim) / h);
+      h = maxDim;
+    }
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext("2d").drawImage(video, 0, 0, w, h);
+  cameraCapturedDataUrl = canvas.toDataURL("image/jpeg", 0.85);
+  stopCameraStream();
+
+  const preview = document.getElementById("camera-preview-img");
+  if (preview) preview.src = cameraCapturedDataUrl;
+  setCameraUiMode("review");
+}
+
+function retakeCameraPhoto() {
+  cameraCapturedDataUrl = "";
+  setCameraUiMode("live");
+  startCameraStream();
+}
+
+async function confirmCameraCapture() {
+  if (!cameraCapturedDataUrl || !cameraSession) return;
+  const session = cameraSession;
+  const captured = cameraCapturedDataUrl;
+
+  const badge = document.getElementById("camera-ocr-badge");
+  const badgeText = document.getElementById("camera-ocr-badge-text");
+  if (badge && badgeText) {
+    badgeText.textContent = t("cam_uploading");
+    badge.classList.remove("hidden");
+  }
+
+  const fileName = `${session.kind === "invoice" ? "factura" : "doc"}_${getTodayIso()}_${Date.now().toString().slice(-4)}.jpg`;
+  const { record, fullDataUrl } = await persistScannedFileRecord({
+    idPrefix: session.kind === "invoice" ? "inv" : "doc",
+    name: fileName,
+    docType: session.docType || (session.kind === "invoice" ? "Factura RG 90" : "Documento"),
+    mimeType: "image/jpeg",
+    source: captured
+  });
+
+  let ocrResult = null;
+  if (session.autoOcr) {
+    if (badgeText) badgeText.textContent = t("cam_ocr_running");
+    ocrResult = await runGeminiOcr(session.kind === "invoice" ? "invoice" : "id_card", fullDataUrl);
+  }
+
+  closeCameraScanner();
+  if (typeof session.onComplete === "function") {
+    session.onComplete({ fileRecord: record, ocrResult });
+  }
+}
+
+function setRepuestoOcrBanner(status, message) {
+  const el = document.getElementById("repuesto-ocr-status");
+  if (!el) return;
+  if (!message) {
+    el.className = "hidden rounded-xl px-3 py-2 text-[11px] font-semibold";
+    el.textContent = "";
+    return;
+  }
+  const cls =
+    status === "ok"
+      ? "bg-emerald-50 border border-emerald-200 text-emerald-900"
+      : status === "warn"
+      ? "bg-amber-50 border border-amber-300 text-amber-950"
+      : "bg-gray-100 border border-gray-200 text-gray-700";
+  el.className = `rounded-xl px-3 py-2 text-[11px] font-semibold ${cls}`;
+  el.textContent = message;
+}
+
+function renderRepuestoScanPreview() {
+  const box = document.getElementById("repuesto-scan-preview");
+  if (!box) return;
+  if (!pendingRepuestoScan) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+    return;
+  }
+  const thumb = pendingRepuestoScan.thumbUrl || pendingRepuestoScan.dataUrl || "";
+  box.classList.remove("hidden");
+  box.innerHTML = `
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-12 h-12 rounded-xl bg-white border border-gray-200 overflow-hidden flex items-center justify-center shrink-0">
+        ${thumb ? `<img src="${thumb}" alt="Scan" class="w-full h-full object-cover" />` : `<span>🧾</span>`}
+      </div>
+      <div class="min-w-0 text-xs">
+        <p class="font-bold text-gray-900 truncate">${escapeHtml(t("lbl_invoice_scan"))}${pendingRepuestoScan.cloudFileId ? " ☁️" : ""}</p>
+        <p class="text-[10px] text-emerald-700 font-semibold">${escapeHtml(t("scan_attached_ok"))}</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button type="button" onclick="viewPendingRepuestoScan()" class="px-2.5 py-1 rounded-full bg-gray-900 text-white text-[10px] font-bold cursor-pointer">${escapeHtml(t("btn_view"))}</button>
+      <button type="button" onclick="removePendingRepuestoScan()" class="px-2.5 py-1 rounded-full bg-red-50 text-red-700 text-[10px] font-bold cursor-pointer">${escapeHtml(t("btn_remove_scan"))}</button>
+    </div>
+  `;
+}
+
+async function viewPendingRepuestoScan() {
+  if (!pendingRepuestoScan) return;
+  const full = await resolveFileDataUrl(pendingRepuestoScan);
+  await showDataUrlInViewer(t("lbl_invoice_scan"), pendingRepuestoScan.mimeType, pendingRepuestoScan.name, full);
+}
+
+function removePendingRepuestoScan() {
+  pendingRepuestoScan = null;
+  renderRepuestoScanPreview();
+}
+
+async function viewRepuestoInvoiceScan(repId) {
+  const rep = erpState.repuestos.find((r) => r.id === repId);
+  if (!rep?.invoiceScan) return;
+  const full = await resolveFileDataUrl(rep.invoiceScan);
+  await showDataUrlInViewer(
+    `${t("lbl_invoice_scan")} — ${rep.description || ""}`,
+    rep.invoiceScan.mimeType,
+    rep.invoiceScan.name || "factura.jpg",
+    full
+  );
+}
+
+function applyInvoiceOcrToForm(ext) {
+  if (!ext || typeof ext !== "object") return;
+  if (ext.supplierName) document.getElementById("repuesto-supplier").value = ext.supplierName;
+  if (ext.supplierRuc) document.getElementById("repuesto-ruc").value = ext.supplierRuc;
+  if (ext.invoiceNumber) document.getElementById("repuesto-invoice-num").value = ext.invoiceNumber;
+  if (ext.timbrado) document.getElementById("repuesto-timbrado").value = ext.timbrado;
+  if (ext.date && /^\d{4}-\d{2}-\d{2}$/.test(ext.date)) {
+    document.getElementById("repuesto-date").value = ext.date;
+  }
+  const total = Math.round(Number(ext.totalAmount) || 0);
+  if (total > 0) document.getElementById("repuesto-amount").value = total;
+  if (ext.description) document.getElementById("repuesto-desc").value = ext.description;
+  const validCats = ["Repuesto", "Alquiler", "Taller", "GPS / Seguro", "Otro"];
+  if (validCats.includes(ext.category)) {
+    document.getElementById("repuesto-category").value = ext.category;
+  }
+  if (ext.paymentMethod === "cash" || ext.paymentMethod === "transferencia") {
+    document.getElementById("repuesto-method").value = ext.paymentMethod;
+  }
+}
+
+function openRepuestoInvoiceCamera() {
+  openCameraScanner({
+    kind: "invoice",
+    docType: "Factura RG 90",
+    autoOcr: true,
+    onComplete: ({ fileRecord, ocrResult }) => {
+      pendingRepuestoScan = fileRecord;
+      renderRepuestoScanPreview();
+      if (ocrResult?.ok) {
+        applyInvoiceOcrToForm(ocrResult.extracted);
+        setRepuestoOcrBanner("ok", t("cam_ocr_done"));
+      } else if (ocrResult?.reason === "not_configured") {
+        setRepuestoOcrBanner("warn", t("cam_ocr_unavailable"));
+      } else {
+        setRepuestoOcrBanner("neutral", t("cam_ocr_failed"));
+      }
+    }
+  });
+}
+
+function openFiscalInvoiceScanner() {
+  openRepuestoModal("");
+  openRepuestoInvoiceCamera();
+}
+
+function attachScanToExistingRepuesto(repId) {
+  const rep = erpState.repuestos.find((r) => r.id === repId);
+  if (!rep) return;
+  openCameraScanner({
+    kind: "invoice",
+    docType: "Factura RG 90",
+    autoOcr: true,
+    targetRepuestoId: repId,
+    onComplete: ({ fileRecord, ocrResult }) => {
+      rep.invoiceScan = fileRecord;
+      if (ocrResult?.ok && ocrResult.extracted) {
+        const ext = ocrResult.extracted;
+        if (!rep.supplierName && ext.supplierName) rep.supplierName = ext.supplierName;
+        if (!rep.supplierRuc && ext.supplierRuc) rep.supplierRuc = ext.supplierRuc;
+        if (!rep.invoiceNumber && ext.invoiceNumber) rep.invoiceNumber = ext.invoiceNumber;
+        if (!rep.timbrado && ext.timbrado) rep.timbrado = ext.timbrado;
+      }
+      saveState();
+    }
+  });
+}
+
+function renderOnboardingDocsList() {
+  const box = document.getElementById("onboarding-docs-list");
+  if (!box) return;
+  if (pendingOnboardingDocs.length === 0) {
+    box.innerHTML = `<p class="text-[11px] text-gray-400 italic">${escapeHtml(t("onb_docs_empty"))}</p>`;
+    return;
+  }
+  box.innerHTML = pendingOnboardingDocs
+    .map((doc, idx) => {
+      const thumb = doc.thumbUrl || doc.dataUrl || "";
+      return `
+        <div class="flex items-center justify-between gap-2 rounded-xl bg-white border border-gray-200 px-2.5 py-1.5 text-xs">
+          <div class="flex items-center gap-2 min-w-0">
+            <div class="w-8 h-8 rounded-lg bg-gray-100 overflow-hidden shrink-0 flex items-center justify-center">
+              ${thumb ? `<img src="${thumb}" alt="Doc" class="w-full h-full object-cover" />` : `<span>📄</span>`}
+            </div>
+            <span class="font-bold text-gray-800 truncate">${escapeHtml(doc.docType)}${doc.cloudFileId ? " ☁️" : ""}</span>
+          </div>
+          <button type="button" onclick="removeOnboardingDoc(${idx})" class="text-gray-400 hover:text-red-600 text-xs font-bold cursor-pointer px-1">✕</button>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function removeOnboardingDoc(idx) {
+  const target = pendingOnboardingDocs[idx];
+  if (target?.cloudFileId) deleteFileFromCloud(target.cloudFileId);
+  pendingOnboardingDocs.splice(idx, 1);
+  renderOnboardingDocsList();
+}
+
+function openOnboardingDocCamera(docType, autoOcr) {
+  openCameraScanner({
+    kind: "client_doc",
+    docType,
+    autoOcr: Boolean(autoOcr),
+    onComplete: ({ fileRecord, ocrResult }) => {
+      pendingOnboardingDocs.push(fileRecord);
+      renderOnboardingDocsList();
+      if (autoOcr && ocrResult?.ok && ocrResult.extracted) {
+        const ext = ocrResult.extracted;
+        if (ext.fullName) document.getElementById("rental-client-name").value = ext.fullName;
+        if (ext.ciNumber) document.getElementById("rental-client-ci").value = ext.ciNumber;
+        if (ext.address) document.getElementById("rental-client-address").value = ext.address;
+      }
+    }
+  });
+}
+
+function openContractDocCamera() {
+  if (!activeDocsRentalId) return;
+  const rental = erpState.rentals.find((r) => r.id === activeDocsRentalId);
+  if (!rental) return;
+  const docType = document.getElementById("upload-doc-type")?.value || "Documento";
+  const isIdCard = docType === "Cédula de Identidad";
+
+  openCameraScanner({
+    kind: "client_doc",
+    docType,
+    autoOcr: isIdCard,
+    onComplete: ({ fileRecord }) => {
+      if (!rental.documents) rental.documents = [];
+      rental.documents.push(fileRecord);
+      saveState();
+      renderDocsFilesList(rental);
+    }
+  });
 }
 
 // ==========================================================================
