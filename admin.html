@@ -158,6 +158,37 @@
     </div>
 
     <!-- ======================================================================
+         2 BIG QUICK ACTION BUTTONS (Top of page, before financial dashboard)
+         ====================================================================== -->
+    <section id="quick-actions-bar" class="grid sm:grid-cols-2 gap-4">
+      <button type="button" onclick="openRepuestoModal()" class="group text-left rounded-[28px] bg-white hover:bg-[#FAFAFC] border border-gray-200/90 hover:border-amber-300 p-6 sm:p-7 shadow-[0_8px_28px_rgba(0,0,0,0.03)] hover:shadow-[0_12px_32px_rgba(217,119,6,0.12)] transition-all duration-200 cursor-pointer flex items-center justify-between gap-4">
+        <div class="flex items-center gap-4">
+          <div class="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center text-2xl flex-shrink-0 group-hover:scale-105 transition-transform">
+            💸
+          </div>
+          <div>
+            <h3 data-a18n="qa_gasto_title" class="text-lg sm:text-xl font-bold text-gray-900 tracking-tight">Ajouter un Gasto</h3>
+            <p data-a18n="qa_gasto_sub" class="text-xs sm:text-sm text-gray-500 mt-0.5">Repuestos, loyer, atelier ou autres dépenses</p>
+          </div>
+        </div>
+        <span class="w-10 h-10 rounded-full bg-gray-100 group-hover:bg-amber-600 group-hover:text-white text-gray-700 flex items-center justify-center font-bold text-lg transition-colors flex-shrink-0">+</span>
+      </button>
+
+      <button type="button" onclick="openQuickRentalHubModal()" class="group text-left rounded-[28px] bg-gray-950 hover:bg-gray-900 text-white border border-gray-900 p-6 sm:p-7 shadow-[0_10px_30px_rgba(0,0,0,0.12)] transition-all duration-200 cursor-pointer flex items-center justify-between gap-4">
+        <div class="flex items-center gap-4">
+          <div class="w-14 h-14 rounded-2xl bg-[#34D186]/20 text-[#34D186] flex items-center justify-center text-2xl flex-shrink-0 group-hover:scale-105 transition-transform">
+            🔑
+          </div>
+          <div>
+            <h3 data-a18n="qa_rental_title" class="text-lg sm:text-xl font-bold text-white tracking-tight">Démarrer / Terminer Location</h3>
+            <p data-a18n="qa_rental_sub" class="text-xs sm:text-sm text-neutral-400 mt-0.5">Nouveau client, client existant ou clôturer une moto</p>
+          </div>
+        </div>
+        <span class="w-10 h-10 rounded-full bg-white/10 group-hover:bg-[#34D186] group-hover:text-black text-white flex items-center justify-center font-bold text-lg transition-colors flex-shrink-0">→</span>
+      </button>
+    </section>
+
+    <!-- ======================================================================
          PARTIE 1 (EN HAUT) : RÉSERVES BANCAIRES, STATS 80/20 & DASHBOARD FINANCIER
          ====================================================================== -->
     <section id="part-1-finance" class="space-y-6">
@@ -446,37 +477,6 @@
           <div id="dnit-tx-preview" class="border-t border-gray-200/70 bg-white overflow-x-auto max-h-72 overflow-y-auto"></div>
         </details>
       </div>
-    </section>
-
-    <!-- ======================================================================
-         2 BIG QUICK ACTION BUTTONS (Right after money & statistics dashboards)
-         ====================================================================== -->
-    <section id="quick-actions-bar" class="grid sm:grid-cols-2 gap-4">
-      <button type="button" onclick="openRepuestoModal()" class="group text-left rounded-[28px] bg-white hover:bg-[#FAFAFC] border border-gray-200/90 hover:border-amber-300 p-6 sm:p-7 shadow-[0_8px_28px_rgba(0,0,0,0.03)] hover:shadow-[0_12px_32px_rgba(217,119,6,0.12)] transition-all duration-200 cursor-pointer flex items-center justify-between gap-4">
-        <div class="flex items-center gap-4">
-          <div class="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center text-2xl flex-shrink-0 group-hover:scale-105 transition-transform">
-            💸
-          </div>
-          <div>
-            <h3 data-a18n="qa_gasto_title" class="text-lg sm:text-xl font-bold text-gray-900 tracking-tight">Ajouter un Gasto</h3>
-            <p data-a18n="qa_gasto_sub" class="text-xs sm:text-sm text-gray-500 mt-0.5">Repuestos, loyer, atelier ou autres dépenses</p>
-          </div>
-        </div>
-        <span class="w-10 h-10 rounded-full bg-gray-100 group-hover:bg-amber-600 group-hover:text-white text-gray-700 flex items-center justify-center font-bold text-lg transition-colors flex-shrink-0">+</span>
-      </button>
-
-      <button type="button" onclick="openQuickRentalHubModal()" class="group text-left rounded-[28px] bg-gray-950 hover:bg-gray-900 text-white border border-gray-900 p-6 sm:p-7 shadow-[0_10px_30px_rgba(0,0,0,0.12)] transition-all duration-200 cursor-pointer flex items-center justify-between gap-4">
-        <div class="flex items-center gap-4">
-          <div class="w-14 h-14 rounded-2xl bg-[#34D186]/20 text-[#34D186] flex items-center justify-center text-2xl flex-shrink-0 group-hover:scale-105 transition-transform">
-            🔑
-          </div>
-          <div>
-            <h3 data-a18n="qa_rental_title" class="text-lg sm:text-xl font-bold text-white tracking-tight">Démarrer / Terminer Location</h3>
-            <p data-a18n="qa_rental_sub" class="text-xs sm:text-sm text-neutral-400 mt-0.5">Nouveau client, client existant ou clôturer une moto</p>
-          </div>
-        </div>
-        <span class="w-10 h-10 rounded-full bg-white/10 group-hover:bg-[#34D186] group-hover:text-black text-white flex items-center justify-center font-bold text-lg transition-colors flex-shrink-0">→</span>
-      </button>
     </section>
 
     <hr class="border-gray-200" />
