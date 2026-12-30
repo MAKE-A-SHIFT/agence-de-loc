@@ -448,6 +448,37 @@
       </div>
     </section>
 
+    <!-- ======================================================================
+         2 BIG QUICK ACTION BUTTONS (Right after money & statistics dashboards)
+         ====================================================================== -->
+    <section id="quick-actions-bar" class="grid sm:grid-cols-2 gap-4">
+      <button type="button" onclick="openRepuestoModal()" class="group text-left rounded-[28px] bg-white hover:bg-[#FAFAFC] border border-gray-200/90 hover:border-amber-300 p-6 sm:p-7 shadow-[0_8px_28px_rgba(0,0,0,0.03)] hover:shadow-[0_12px_32px_rgba(217,119,6,0.12)] transition-all duration-200 cursor-pointer flex items-center justify-between gap-4">
+        <div class="flex items-center gap-4">
+          <div class="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center text-2xl flex-shrink-0 group-hover:scale-105 transition-transform">
+            💸
+          </div>
+          <div>
+            <h3 data-a18n="qa_gasto_title" class="text-lg sm:text-xl font-bold text-gray-900 tracking-tight">Ajouter un Gasto</h3>
+            <p data-a18n="qa_gasto_sub" class="text-xs sm:text-sm text-gray-500 mt-0.5">Repuestos, loyer, atelier ou autres dépenses</p>
+          </div>
+        </div>
+        <span class="w-10 h-10 rounded-full bg-gray-100 group-hover:bg-amber-600 group-hover:text-white text-gray-700 flex items-center justify-center font-bold text-lg transition-colors flex-shrink-0">+</span>
+      </button>
+
+      <button type="button" onclick="openQuickRentalHubModal()" class="group text-left rounded-[28px] bg-gray-950 hover:bg-gray-900 text-white border border-gray-900 p-6 sm:p-7 shadow-[0_10px_30px_rgba(0,0,0,0.12)] transition-all duration-200 cursor-pointer flex items-center justify-between gap-4">
+        <div class="flex items-center gap-4">
+          <div class="w-14 h-14 rounded-2xl bg-[#34D186]/20 text-[#34D186] flex items-center justify-center text-2xl flex-shrink-0 group-hover:scale-105 transition-transform">
+            🔑
+          </div>
+          <div>
+            <h3 data-a18n="qa_rental_title" class="text-lg sm:text-xl font-bold text-white tracking-tight">Démarrer / Terminer Location</h3>
+            <p data-a18n="qa_rental_sub" class="text-xs sm:text-sm text-neutral-400 mt-0.5">Nouveau client, client existant ou clôturer une moto</p>
+          </div>
+        </div>
+        <span class="w-10 h-10 rounded-full bg-white/10 group-hover:bg-[#34D186] group-hover:text-black text-white flex items-center justify-center font-bold text-lg transition-colors flex-shrink-0">→</span>
+      </button>
+    </section>
+
     <hr class="border-gray-200" />
 
     <!-- ======================================================================
@@ -475,37 +506,7 @@
       <!-- 2.1 CENTRE D'ALERTES PRIORITAIRES -->
       <div id="alerts-center" class="space-y-3"></div>
 
-      <!-- 2.2 CONTRÔLE POLICE & RECHERCHE PAR DATE / HISTORIQUE CONDUCTEUR -->
-      <div class="rounded-3xl bg-slate-900 text-white p-5 sm:p-6 shadow-md">
-        <div class="flex flex-wrap items-center justify-between gap-4 mb-4">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-2xl bg-blue-500/20 text-blue-300 flex items-center justify-center text-xl">👮</div>
-            <div>
-              <h3 data-a18n="police_title" class="text-base sm:text-lg font-extrabold text-white">Traçabilité Police &amp; Contrôle par Date</h3>
-              <p data-a18n="police_desc" class="text-xs text-slate-300">Retrouvez immédiatement qui conduisait n'importe quelle moto à une date précise et téléchargez tous ses documents.</p>
-            </div>
-          </div>
-        </div>
-
-        <div class="grid sm:grid-cols-3 gap-3">
-          <div>
-            <label for="police-date-input" data-a18n="police_date_lbl" class="block text-[11px] font-semibold text-slate-300 mb-1">Date recherchée</label>
-            <input id="police-date-input" type="date" onchange="runPoliceLookup()" class="w-full rounded-xl bg-slate-800 border border-slate-700 text-white px-3.5 py-2.5 text-sm font-medium focus:border-emerald-400 focus:outline-none" />
-          </div>
-          <div>
-            <label for="police-bike-select" data-a18n="police_bike_lbl" class="block text-[11px] font-semibold text-slate-300 mb-1">Moto (Optionnel)</label>
-            <select id="police-bike-select" onchange="runPoliceLookup()" class="w-full rounded-xl bg-slate-800 border border-slate-700 text-white px-3.5 py-2.5 text-sm font-medium focus:border-emerald-400 focus:outline-none"></select>
-          </div>
-          <div>
-            <label for="police-text-input" data-a18n="police_search_lbl" class="block text-[11px] font-semibold text-slate-300 mb-1">Client / Cédula / Plaque</label>
-            <input id="police-text-input" type="text" oninput="runPoliceLookup()" data-a18n-ph="police_search_ph" placeholder="Nom, C.I. ou plaque..." class="w-full rounded-xl bg-slate-800 border border-slate-700 text-white px-3.5 py-2.5 text-sm font-medium focus:border-emerald-400 focus:outline-none" />
-          </div>
-        </div>
-
-        <div id="police-results" class="mt-4 space-y-2"></div>
-      </div>
-
-      <!-- 2.3 FILTRES & GRILLE DE LA FLOTTE DE MOTOS -->
+      <!-- 2.2 FILTRES & GRILLE DE LA FLOTTE DE MOTOS -->
       <div>
         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div class="flex flex-wrap items-center gap-2">
@@ -537,6 +538,46 @@
 
         <div id="rentals-timeline-list" class="space-y-3"></div>
       </div>
+
+      <!-- 2.4 HISTORIQUE COMPLET (STYLE APPLE / iOS — TOUT CONSULTER & MODIFIER) -->
+      <section id="history-ios-section" class="rounded-[28px] bg-white border border-gray-200/80 p-6 sm:p-7 shadow-[0_8px_30px_rgba(0,0,0,0.03)] space-y-5">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div class="space-y-1">
+            <span data-a18n="hist_badge" class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold tracking-wide uppercase">
+              Archives • Édition
+            </span>
+            <h3 data-a18n="hist_title" class="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">Historique</h3>
+            <p data-a18n="hist_desc" class="text-xs text-gray-500">Consultez et modifiez toutes vos locations et dépenses passées ou actives.</p>
+          </div>
+
+          <div class="inline-flex rounded-full bg-[#F5F5F7] p-1 gap-1" role="group">
+            <button type="button" id="hist-filter-all" onclick="setHistoryFilter('all')" data-a18n="hist_filter_all" class="hist-filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-all">Tout</button>
+            <button type="button" id="hist-filter-rentals" onclick="setHistoryFilter('rentals')" data-a18n="hist_filter_rentals" class="hist-filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-all">Locations</button>
+            <button type="button" id="hist-filter-gastos" onclick="setHistoryFilter('gastos')" data-a18n="hist_filter_gastos" class="hist-filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-all">Gastos</button>
+          </div>
+        </div>
+
+        <!-- Filtres épurés style iOS -->
+        <div class="grid sm:grid-cols-3 gap-3 bg-[#F5F5F7] p-3.5 rounded-2xl">
+          <div>
+            <div class="flex items-center justify-between mb-1 px-1">
+              <label for="history-date-input" data-a18n="hist_date_lbl" class="text-[11px] font-medium text-gray-500">Date</label>
+              <button type="button" onclick="clearHistoryDate()" data-a18n="hist_date_clear" class="text-[10px] font-semibold text-gray-500 hover:text-gray-900 cursor-pointer">Effacer</button>
+            </div>
+            <input id="history-date-input" type="date" onchange="renderHistorySection()" class="w-full rounded-xl bg-white border border-gray-200/80 text-gray-900 px-3 py-2 text-xs font-medium focus:border-gray-900 focus:outline-none" />
+          </div>
+          <div>
+            <label for="history-bike-select" data-a18n="hist_bike_lbl" class="block text-[11px] font-medium text-gray-500 mb-1 px-1">Moto</label>
+            <select id="history-bike-select" onchange="renderHistorySection()" class="w-full rounded-xl bg-white border border-gray-200/80 text-gray-900 px-3 py-2 text-xs font-medium focus:border-gray-900 focus:outline-none"></select>
+          </div>
+          <div>
+            <label for="history-text-input" data-a18n="hist_search_lbl" class="block text-[11px] font-medium text-gray-500 mb-1 px-1">Recherche</label>
+            <input id="history-text-input" type="text" oninput="renderHistorySection()" data-a18n-ph="hist_search_ph" placeholder="Nom, C.I., plaque ou gasto..." class="w-full rounded-xl bg-white border border-gray-200/80 text-gray-900 px-3 py-2 text-xs font-medium focus:border-gray-900 focus:outline-none" />
+          </div>
+        </div>
+
+        <div id="history-results" class="divide-y divide-gray-100 rounded-2xl border border-gray-200/80 bg-white overflow-hidden"></div>
+      </section>
     </section>
 
   </main>
@@ -633,6 +674,12 @@
               <option value="future" data-a18n="opt_future_res">📅 Réservation future</option>
             </select>
           </div>
+        </div>
+
+        <!-- Quick fill returning client -->
+        <div class="rounded-2xl bg-[#F5F5F7] p-3">
+          <label for="rental-existing-client" data-a18n="lbl_existing_client" class="block text-[11px] font-bold text-gray-600 mb-1">Client existant (optionnel — pré-remplir)</label>
+          <select id="rental-existing-client" onchange="prefillExistingClient()" class="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold focus:border-black focus:outline-none"></select>
         </div>
 
         <div class="grid grid-cols-2 gap-3">
@@ -745,10 +792,21 @@
   <div id="repuesto-modal" class="fixed inset-0 z-50 hidden bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target === this) closeModal('repuesto-modal')">
     <div class="w-full max-w-md rounded-3xl bg-white shadow-2xl border border-gray-200 p-6">
       <div class="flex items-center justify-between mb-4">
-        <h3 data-a18n="modal_rep_title" class="text-lg font-extrabold text-gray-900">Enregistrer Dépense Repuesto</h3>
+        <h3 id="repuesto-modal-title" data-a18n="modal_rep_title" class="text-lg font-extrabold text-gray-900">Enregistrer un Gasto</h3>
         <button type="button" onclick="closeModal('repuesto-modal')" class="w-8 h-8 rounded-full hover:bg-gray-100 flex items-center justify-center cursor-pointer">✕</button>
       </div>
       <form onsubmit="submitRepuestoForm(event)" class="space-y-3.5 text-sm">
+        <input type="hidden" id="repuesto-form-id" />
+        <div>
+          <label data-a18n="lbl_gasto_category" class="block text-xs font-bold text-gray-700 mb-1">Catégorie *</label>
+          <select id="repuesto-category" class="w-full rounded-xl border border-gray-300 bg-gray-50 px-3 py-2.5 focus:border-black focus:outline-none font-semibold">
+            <option value="Repuesto" data-a18n="cat_repuesto">Repuesto</option>
+            <option value="Alquiler" data-a18n="cat_alquiler">Loyer / Local</option>
+            <option value="Taller" data-a18n="cat_taller">Atelier / Outils</option>
+            <option value="GPS / Seguro" data-a18n="cat_gps_seguro">GPS / Assurance</option>
+            <option value="Otro" data-a18n="cat_otro">Autre dépense</option>
+          </select>
+        </div>
         <div>
           <label data-a18n="lbl_rep_bike" class="block text-xs font-bold text-gray-700 mb-1">Moto concernée</label>
           <select id="repuesto-bike-select" class="w-full rounded-xl border border-gray-300 bg-gray-50 px-3 py-2.5 focus:border-black focus:outline-none"></select>
@@ -870,6 +928,147 @@
       </div>
     </div>
     <div id="viewer-doc-content" class="flex-1 max-w-5xl w-full mx-auto flex items-center justify-center overflow-auto bg-gray-900/50 rounded-2xl p-2"></div>
+  </div>
+
+  <!-- 11. MODALE QUICK RENTAL HUB (Démarrer ou Terminer une location) -->
+  <div id="quick-rental-hub-modal" class="fixed inset-0 z-50 hidden bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target === this) closeModal('quick-rental-hub-modal')">
+    <div class="w-full max-w-lg rounded-[28px] bg-white shadow-2xl border border-gray-200 overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="p-5 sm:p-6 border-b border-gray-100 flex items-center justify-between">
+        <h3 data-a18n="qa_modal_title" class="text-lg font-bold text-gray-900 tracking-tight">Gestion Rapide de Location</h3>
+        <button type="button" onclick="closeModal('quick-rental-hub-modal')" class="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center cursor-pointer">✕</button>
+      </div>
+      <div class="p-5 sm:p-6 space-y-5 overflow-y-auto">
+        <div class="rounded-2xl bg-[#F5F5F7] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p data-a18n="qa_tab_start" class="text-sm font-bold text-gray-900">🔑 Démarrer Location</p>
+            <p data-a18n="qa_start_desc" class="text-xs text-gray-500 mt-0.5">Choisissez un client existant (pré-remplir) ou créez-en un nouveau.</p>
+          </div>
+          <button type="button" onclick="closeModal('quick-rental-hub-modal'); openRentalModal('', 'active')" data-a18n="qa_btn_open_start" class="px-4 py-2.5 rounded-full bg-[#199E5E] hover:bg-[#14824d] text-white text-xs font-bold cursor-pointer">
+            Ouvrir le formulaire de location →
+          </button>
+        </div>
+
+        <div class="space-y-2.5">
+          <h4 data-a18n="qa_tab_end" class="text-xs font-bold uppercase tracking-wider text-gray-500">🏁 Terminer Location</h4>
+          <div id="quick-end-rentals-list" class="space-y-2"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 12. MODALE CALENDRIER MENSUEL DES PAIEMENTS (Ouvrir via le + sur chaque moto louée) -->
+  <div id="monthly-calendar-modal" class="fixed inset-0 z-50 hidden bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target === this) closeModal('monthly-calendar-modal')">
+    <div class="w-full max-w-xl rounded-[28px] bg-white shadow-2xl border border-gray-200 overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="p-5 sm:p-6 bg-[#FAFAFC] border-b border-gray-100 flex items-center justify-between gap-3">
+        <div>
+          <p data-a18n="cal_title" class="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Calendrier Mensuel des Paiements</p>
+          <h3 id="cal-modal-subtitle" class="text-lg font-bold text-gray-900 tracking-tight">—</h3>
+        </div>
+        <button type="button" onclick="closeModal('monthly-calendar-modal')" class="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center cursor-pointer">✕</button>
+      </div>
+
+      <div class="p-5 sm:p-6 space-y-4 overflow-y-auto">
+        <!-- Navigation Mois -->
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="shiftCalendarMonth(-1)" class="w-9 h-9 rounded-full bg-[#F5F5F7] hover:bg-gray-200 text-gray-800 font-bold cursor-pointer">‹</button>
+            <span id="cal-month-label" class="text-base font-bold text-gray-900 min-w-[140px] text-center capitalize">—</span>
+            <button type="button" onclick="shiftCalendarMonth(1)" class="w-9 h-9 rounded-full bg-[#F5F5F7] hover:bg-gray-200 text-gray-800 font-bold cursor-pointer">›</button>
+          </div>
+          <button type="button" onclick="jumpCalendarToday()" data-a18n="cal_btn_today" class="px-3.5 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-gray-200 text-xs font-semibold text-gray-800 cursor-pointer">Aujourd'hui</button>
+        </div>
+
+        <!-- Résumé Mensuel -->
+        <div class="grid grid-cols-2 gap-3">
+          <div class="rounded-2xl bg-emerald-50 border border-emerald-200/70 px-4 py-2.5 flex items-center justify-between">
+            <span data-a18n="cal_month_paid" class="text-[11px] font-semibold text-emerald-800">Encaissé mois</span>
+            <span id="cal-month-paid-val" class="text-sm font-black text-emerald-900 tabular-nums">₲ 0</span>
+          </div>
+          <div class="rounded-2xl bg-red-50 border border-red-200/70 px-4 py-2.5 flex items-center justify-between">
+            <span data-a18n="cal_month_unpaid" class="text-[11px] font-semibold text-red-700">Impayé mois</span>
+            <span id="cal-month-unpaid-val" class="text-sm font-black text-red-800 tabular-nums">₲ 0</span>
+          </div>
+        </div>
+
+        <!-- Jours de la semaine + Grille du mois -->
+        <div id="cal-weekdays-row" class="grid grid-cols-7 gap-1.5 text-center text-[10px] font-bold text-gray-400 uppercase"></div>
+        <div id="cal-days-grid" class="grid grid-cols-7 gap-1.5"></div>
+
+        <!-- Légende -->
+        <div class="pt-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500">
+          <span data-a18n="cal_legend">Cliquez sur un jour pour basculer : Impayé → Cash → Transferencia</span>
+          <div class="flex items-center gap-2 font-semibold">
+            <span class="text-emerald-700">💵 Cash</span>
+            <span class="text-indigo-700">🏦 Transf.</span>
+            <span class="text-red-600">✕ Impayé</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 13. MODALE MODIFIER UNE LOCATION (Depuis l'Historique) -->
+  <div id="edit-rental-modal" class="fixed inset-0 z-50 hidden bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target === this) closeModal('edit-rental-modal')">
+    <div class="w-full max-w-lg rounded-[28px] bg-white shadow-2xl border border-gray-200 p-6 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h3 data-a18n="modal_edit_rental_title" class="text-lg font-bold text-gray-900 tracking-tight">Modifier la Location</h3>
+        <button type="button" onclick="closeModal('edit-rental-modal')" class="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center cursor-pointer">✕</button>
+      </div>
+      <form onsubmit="submitEditRentalForm(event)" class="space-y-3.5 text-sm">
+        <input type="hidden" id="edit-rental-id" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label data-a18n="lbl_bike" class="block text-xs font-bold text-gray-700 mb-1">Moto *</label>
+            <select id="edit-rental-bike" required class="w-full rounded-xl border border-gray-200 bg-[#F5F5F7] px-3 py-2.5 text-xs font-semibold focus:border-black focus:outline-none"></select>
+          </div>
+          <div>
+            <label data-a18n="lbl_status" class="block text-xs font-bold text-gray-700 mb-1">Statut</label>
+            <select id="edit-rental-status" class="w-full rounded-xl border border-gray-200 bg-[#F5F5F7] px-3 py-2.5 text-xs font-semibold focus:border-black focus:outline-none">
+              <option value="active" data-a18n="opt_status_active">🟢 En cours</option>
+              <option value="future" data-a18n="opt_status_future">📅 Future</option>
+              <option value="completed" data-a18n="opt_status_completed">🗄️ Terminée</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label data-a18n="lbl_client_name" class="block text-xs font-bold text-gray-700 mb-1">Nom complet *</label>
+            <input id="edit-rental-name" type="text" required class="w-full rounded-xl border border-gray-200 bg-[#F5F5F7] px-3 py-2.5 text-xs font-medium focus:border-black focus:outline-none" />
+          </div>
+          <div>
+            <label data-a18n="lbl_client_ci" class="block text-xs font-bold text-gray-700 mb-1">C.I. *</label>
+            <input id="edit-rental-ci" type="text" required class="w-full rounded-xl border border-gray-200 bg-[#F5F5F7] px-3 py-2.5 text-xs font-medium focus:border-black focus:outline-none" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label data-a18n="lbl_client_phone" class="block text-xs font-bold text-gray-700 mb-1">WhatsApp *</label>
+            <input id="edit-rental-phone" type="tel" required class="w-full rounded-xl border border-gray-200 bg-[#F5F5F7] px-3 py-2.5 text-xs font-medium focus:border-black focus:outline-none" />
+          </div>
+          <div>
+            <label data-a18n="lbl_deposit" class="block text-xs font-bold text-gray-700 mb-1">Caution (Gs)</label>
+            <input id="edit-rental-deposit" type="number" step="10000" class="w-full rounded-xl border border-gray-200 bg-[#F5F5F7] px-3 py-2.5 text-xs font-bold focus:border-black focus:outline-none" />
+          </div>
+        </div>
+        <div>
+          <label data-a18n="lbl_address_emerg" class="block text-xs font-bold text-gray-700 mb-1">Adresse</label>
+          <input id="edit-rental-address" type="text" class="w-full rounded-xl border border-gray-200 bg-[#F5F5F7] px-3 py-2.5 text-xs font-medium focus:border-black focus:outline-none" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label data-a18n="lbl_start_date" class="block text-xs font-bold text-gray-700 mb-1">Date de début *</label>
+            <input id="edit-rental-start" type="date" required class="w-full rounded-xl border border-gray-200 bg-[#F5F5F7] px-3 py-2.5 text-xs font-medium focus:border-black focus:outline-none" />
+          </div>
+          <div>
+            <label data-a18n="lbl_end_date" class="block text-xs font-bold text-gray-700 mb-1">Date de fin</label>
+            <input id="edit-rental-end" type="date" class="w-full rounded-xl border border-gray-200 bg-[#F5F5F7] px-3 py-2.5 text-xs font-medium focus:border-black focus:outline-none" />
+          </div>
+        </div>
+        <button type="submit" data-a18n="btn_save_changes" class="w-full py-3.5 rounded-full bg-black hover:bg-gray-800 text-white font-bold text-sm cursor-pointer">
+          Enregistrer les modifications
+        </button>
+      </form>
+    </div>
   </div>
 
   <script src="admin-translations.js"></script>

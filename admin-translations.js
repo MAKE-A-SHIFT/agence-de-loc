@@ -291,7 +291,63 @@ const ADMIN_I18N = {
     wa_check_confirm: "¿Enviar ahora el control diario por WhatsApp (API Meta) y las alertas GPS (2+ impagos)?",
     wa_check_not_cfg: "Faltan las claves de Meta WhatsApp en Vercel (WHATSAPP_TOKEN y WHATSAPP_PHONE_NUMBER_ID).",
     wa_check_done: "✅ Control enviado: {drivers} chofer(es) • {admins} alerta(s) admin GPS.",
-    wa_check_err: "Error al enviar el control WhatsApp."
+    wa_check_err: "Error al enviar el control WhatsApp.",
+
+    // Quick Action Buttons & Hub
+    qa_gasto_title: "Agregar Gasto",
+    qa_gasto_sub: "Repuestos, alquiler, taller u otros gastos",
+    qa_rental_title: "Iniciar / Terminar Alquiler",
+    qa_rental_sub: "Nuevo cliente, cliente existente o finalizar moto",
+    qa_modal_title: "Gestión Rápida de Alquiler",
+    qa_tab_start: "🔑 Iniciar Alquiler",
+    qa_tab_end: "🏁 Terminar Alquiler",
+    qa_start_desc: "Elegí un cliente existente (autocompletado) o cargá uno nuevo.",
+    qa_btn_open_start: "Abrir formulario de alquiler →",
+    qa_no_active_rentals: "No hay alquileres activos para finalizar.",
+    qa_btn_end_now: "Terminar hoy",
+    lbl_existing_client: "Cliente existente (opcional — autocompletar)",
+    opt_new_client: "+ Nuevo cliente",
+
+    // Gasto Categories & Edit
+    lbl_gasto_category: "Categoría *",
+    cat_repuesto: "Repuesto",
+    cat_alquiler: "Alquiler / Local",
+    cat_taller: "Taller / Herramientas",
+    cat_gps_seguro: "GPS / Seguro",
+    cat_otro: "Otro gasto",
+    modal_rep_edit_title: "Editar Gasto",
+
+    // Monthly Payment Calendar Modal
+    cal_title: "Calendario Mensual de Pagos",
+    cal_open_tooltip: "Ver calendario mensual completo",
+    cal_legend: "Clic en cualquier día para cambiar: Impago → Efectivo → Transferencia",
+    cal_btn_today: "Hoy",
+    cal_month_paid: "Cobrado mes",
+    cal_month_unpaid: "Impago mes",
+    cal_weekdays: "L,M,X,J,V,S,D",
+
+    // Redesigned iOS Historique Section (no "police")
+    hist_badge: "Archivo • Edición",
+    hist_title: "Historial",
+    hist_desc: "Consultá y corregí todos los alquileres y gastos pasados o activos.",
+    hist_filter_all: "Todo",
+    hist_filter_rentals: "Alquileres",
+    hist_filter_gastos: "Gastos",
+    hist_date_lbl: "Fecha",
+    hist_date_clear: "Limpiar",
+    hist_bike_lbl: "Moto",
+    hist_search_lbl: "Buscar",
+    hist_search_ph: "Nombre, C.I., chapa o gasto...",
+    hist_empty: "No hay registros que coincidan con estos filtros.",
+    btn_edit: "Editar",
+    btn_calendar: "Calendario",
+    modal_edit_rental_title: "Editar Alquiler",
+    lbl_end_date: "Fecha de fin (opcional)",
+    lbl_status: "Estado",
+    opt_status_active: "🟢 En curso",
+    opt_status_future: "📅 Futuro",
+    opt_status_completed: "🗄️ Finalizado",
+    btn_save_changes: "Guardar cambios"
   },
 
   fr: {
@@ -572,7 +628,63 @@ const ADMIN_I18N = {
     wa_check_confirm: "Envoyer maintenant le contrôle quotidien WhatsApp (API Meta) et les alertes GPS (2+ impayés) ?",
     wa_check_not_cfg: "Clés Meta WhatsApp manquantes dans Vercel (WHATSAPP_TOKEN et WHATSAPP_PHONE_NUMBER_ID).",
     wa_check_done: "✅ Contrôle envoyé : {drivers} chauffeur(s) • {admins} alerte(s) admin GPS.",
-    wa_check_err: "Erreur lors de l'envoi du contrôle WhatsApp."
+    wa_check_err: "Erreur lors de l'envoi du contrôle WhatsApp.",
+
+    // Quick Action Buttons & Hub
+    qa_gasto_title: "Ajouter un Gasto",
+    qa_gasto_sub: "Repuestos, loyer, atelier ou autres dépenses",
+    qa_rental_title: "Démarrer / Terminer Location",
+    qa_rental_sub: "Nouveau client, client existant ou clôturer une moto",
+    qa_modal_title: "Gestion Rapide de Location",
+    qa_tab_start: "🔑 Démarrer Location",
+    qa_tab_end: "🏁 Terminer Location",
+    qa_start_desc: "Choisissez un client existant (pré-rempli) ou créez-en un nouveau.",
+    qa_btn_open_start: "Ouvrir le formulaire de location →",
+    qa_no_active_rentals: "Aucune location active à terminer.",
+    qa_btn_end_now: "Terminer aujourd'hui",
+    lbl_existing_client: "Client existant (optionnel — pré-remplir)",
+    opt_new_client: "+ Nouveau client",
+
+    // Gasto Categories & Edit
+    lbl_gasto_category: "Catégorie *",
+    cat_repuesto: "Repuesto",
+    cat_alquiler: "Loyer / Local",
+    cat_taller: "Atelier / Outils",
+    cat_gps_seguro: "GPS / Assurance",
+    cat_otro: "Autre dépense",
+    modal_rep_edit_title: "Modifier le Gasto",
+
+    // Monthly Payment Calendar Modal
+    cal_title: "Calendrier Mensuel des Paiements",
+    cal_open_tooltip: "Voir le calendrier complet du mois",
+    cal_legend: "Cliquez sur un jour pour basculer : Impayé → Cash → Transferencia",
+    cal_btn_today: "Aujourd'hui",
+    cal_month_paid: "Encaissé mois",
+    cal_month_unpaid: "Impayé mois",
+    cal_weekdays: "L,M,M,J,V,S,D",
+
+    // Redesigned iOS Historique Section (no "police")
+    hist_badge: "Archives • Édition",
+    hist_title: "Historique",
+    hist_desc: "Consultez et modifiez toutes vos locations et dépenses passées ou actives.",
+    hist_filter_all: "Tout",
+    hist_filter_rentals: "Locations",
+    hist_filter_gastos: "Gastos",
+    hist_date_lbl: "Date",
+    hist_date_clear: "Effacer",
+    hist_bike_lbl: "Moto",
+    hist_search_lbl: "Recherche",
+    hist_search_ph: "Nom, C.I., plaque ou gasto...",
+    hist_empty: "Aucun enregistrement pour ces filtres.",
+    btn_edit: "Modifier",
+    btn_calendar: "Calendrier",
+    modal_edit_rental_title: "Modifier la Location",
+    lbl_end_date: "Date de fin (optionnel)",
+    lbl_status: "Statut",
+    opt_status_active: "🟢 En cours",
+    opt_status_future: "📅 Future",
+    opt_status_completed: "🗄️ Terminée",
+    btn_save_changes: "Enregistrer les modifications"
   },
 
   en: {
@@ -853,6 +965,62 @@ const ADMIN_I18N = {
     wa_check_confirm: "Send the daily WhatsApp check-in (Meta API) and GPS alerts (2+ unpaid) now?",
     wa_check_not_cfg: "Missing Meta WhatsApp env vars in Vercel (WHATSAPP_TOKEN & WHATSAPP_PHONE_NUMBER_ID).",
     wa_check_done: "✅ Check-in sent: {drivers} driver(s) • {admins} admin GPS alert(s).",
-    wa_check_err: "Failed to trigger WhatsApp check-in."
+    wa_check_err: "Failed to trigger WhatsApp check-in.",
+
+    // Quick Action Buttons & Hub
+    qa_gasto_title: "Add Expense",
+    qa_gasto_sub: "Parts (repuestos), rent, workshop or other expenses",
+    qa_rental_title: "Start / Finish Rental",
+    qa_rental_sub: "New client, returning client, or close an active bike",
+    qa_modal_title: "Quick Rental Action",
+    qa_tab_start: "🔑 Start Rental",
+    qa_tab_end: "🏁 Finish Rental",
+    qa_start_desc: "Pick an existing client (auto-fill) or add a new one.",
+    qa_btn_open_start: "Open rental form →",
+    qa_no_active_rentals: "No active rentals to finish.",
+    qa_btn_end_now: "Finish today",
+    lbl_existing_client: "Existing client (optional — auto-fill)",
+    opt_new_client: "+ New client",
+
+    // Gasto Categories & Edit
+    lbl_gasto_category: "Category *",
+    cat_repuesto: "Part (Repuesto)",
+    cat_alquiler: "Rent / Local",
+    cat_taller: "Workshop / Tools",
+    cat_gps_seguro: "GPS / Insurance",
+    cat_otro: "Other expense",
+    modal_rep_edit_title: "Edit Expense",
+
+    // Monthly Payment Calendar Modal
+    cal_title: "Monthly Payment Calendar",
+    cal_open_tooltip: "Open full monthly calendar",
+    cal_legend: "Click any day to cycle: Unpaid → Cash → Transfer",
+    cal_btn_today: "Today",
+    cal_month_paid: "Month paid",
+    cal_month_unpaid: "Month unpaid",
+    cal_weekdays: "M,T,W,T,F,S,S",
+
+    // Redesigned iOS Historique Section (no "police")
+    hist_badge: "Archive • Edit",
+    hist_title: "History",
+    hist_desc: "Browse and edit any past or active rental and expense.",
+    hist_filter_all: "All",
+    hist_filter_rentals: "Rentals",
+    hist_filter_gastos: "Expenses",
+    hist_date_lbl: "Date",
+    hist_date_clear: "Clear",
+    hist_bike_lbl: "Bike",
+    hist_search_lbl: "Search",
+    hist_search_ph: "Name, ID, plate or expense...",
+    hist_empty: "No records match these filters.",
+    btn_edit: "Edit",
+    btn_calendar: "Calendar",
+    modal_edit_rental_title: "Edit Rental",
+    lbl_end_date: "End date (optional)",
+    lbl_status: "Status",
+    opt_status_active: "🟢 Active",
+    opt_status_future: "📅 Future",
+    opt_status_completed: "🗄️ Completed",
+    btn_save_changes: "Save changes"
   }
 };

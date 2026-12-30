@@ -217,7 +217,11 @@ let erpState = loadLocalState();
 let currentPeriod = "monthly";
 let currentFleetFilter = "all";
 let currentTimelineTab = "active";
+let currentHistoryFilter = "all"; // all | rentals | gastos
 let activeDocsRentalId = null;
+let calendarRentalId = null;
+let calendarYear = new Date().getFullYear();
+let calendarMonth = new Date().getMonth(); // 0-indexed
 let cloudSyncState = "checking"; // checking | ok | saving | pulling | not_configured | offline
 
 let growthChart = null;
@@ -707,7 +711,11 @@ function renderAll() {
   renderFleetGrid();
   renderTimelineRentals();
   populateSelectDropdowns();
-  runPoliceLookup();
+  renderHistorySection();
+  const calModal = document.getElementById("monthly-calendar-modal");
+  if (calModal && !calModal.classList.contains("hidden") && calendarRentalId) {
+    renderMonthlyCalendar();
+  }
 }
 
 function renderPart1Finance(stats) {
@@ -1206,7 +1214,10 @@ function renderFleetGrid() {
 
               <div>
                 <p class="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">${escapeHtml(t("last_7_days"))}</p>
-                <div class="flex flex-wrap gap-1">${dayPillsHtml}</div>
+                <div class="flex flex-wrap items-stretch gap-1">
+                  ${dayPillsHtml}
+                  <button type="button" onclick="openMonthlyCalendarModal('${activeRental.id}')" title="${escapeHtml(t("cal_open_tooltip"))}" aria-label="${escapeHtml(t("cal_open_tooltip"))}" class="flex items-center justify-center px-2.5 py-1 rounded-lg border-2 border-dashed border-gray-300 bg-white hover:border-black hover:bg-gray-50 text-gray-800 text-sm font-black cursor-pointer transition-all">+</button>
+                </div>
               </div>
             </div>
 
@@ -1376,59 +1387,146 @@ function renderTimelineRentals() {
     .join("");
 }
 
-function runPoliceLookup() {
-  const dateInput = document.getElementById("police-date-input");
-  const bikeFilter = document.getElementById("police-bike-select")?.value || "";
-  const textFilter = (document.getElementById("police-text-input")?.value || "").trim().toLowerCase();
-  const container = document.getElementById("police-results");
+function setHistoryFilter(filter) {
+  currentHistoryFilter = filter;
+  renderHistorySection();
+}
 
-  if (!container) return;
-  const targetDate = dateInput?.value || "";
+function clearHistoryDate() {
+  const inp = document.getElementById("history-date-input");
+  if (inp) inp.value = "";
+  renderHistorySection();
+}
 
-  if (!targetDate && !bikeFilter && !textFilter) {
-    container.innerHTML = `<p class="text-xs text-slate-400 italic">${escapeHtml(t("police_empty_hint"))}</p>`;
-    return;
-  }
-
-  const matches = erpState.rentals.filter((r) => {
-    const bike = erpState.bikes.find((b) => b.id === r.bikeId);
-    if (bikeFilter && r.bikeId !== bikeFilter) return false;
-    if (targetDate) {
-      if (r.startDate > targetDate) return false;
-      if (r.endDate && r.endDate < targetDate) return false;
-    }
-    if (textFilter) {
-      const hay = `${r.clientName} ${r.clientCi} ${r.clientPhone} ${bike?.name || ""} ${bike?.plate || ""}`.toLowerCase();
-      if (!hay.includes(textFilter)) return false;
-    }
-    return true;
+function renderHistorySection() {
+  ["all", "rentals", "gastos"].forEach((f) => {
+    const btn = document.getElementById(`hist-filter-${f}`);
+    if (!btn) return;
+    btn.className =
+      f === currentHistoryFilter
+        ? "hist-filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-all bg-white text-gray-900 shadow-xs"
+        : "hist-filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-all text-gray-500 hover:text-gray-900";
   });
 
-  if (matches.length === 0) {
-    container.innerHTML = `<p class="text-xs text-amber-300 font-semibold">${escapeHtml(t("police_no_match"))}</p>`;
+  const container = document.getElementById("history-results");
+  if (!container) return;
+
+  const targetDate = document.getElementById("history-date-input")?.value || "";
+  const bikeFilter = document.getElementById("history-bike-select")?.value || "";
+  const textFilter = (document.getElementById("history-text-input")?.value || "").trim().toLowerCase();
+
+  const items = [];
+
+  if (currentHistoryFilter === "all" || currentHistoryFilter === "rentals") {
+    for (const r of erpState.rentals) {
+      const bike = erpState.bikes.find((b) => b.id === r.bikeId);
+      if (bikeFilter && r.bikeId !== bikeFilter) continue;
+      if (targetDate) {
+        if (r.startDate > targetDate) continue;
+        if (r.endDate && r.endDate < targetDate) continue;
+      }
+      if (textFilter) {
+        const hay = `${r.clientName} ${r.clientCi} ${r.clientPhone} ${bike?.name || ""} ${bike?.plate || ""}`.toLowerCase();
+        if (!hay.includes(textFilter)) continue;
+      }
+      items.push({ type: "rental", sortDate: r.startDate || "", data: r, bike });
+    }
+  }
+
+  if (currentHistoryFilter === "all" || currentHistoryFilter === "gastos") {
+    for (const g of erpState.repuestos) {
+      const bike = erpState.bikes.find((b) => b.id === g.bikeId);
+      if (bikeFilter && g.bikeId !== bikeFilter) continue;
+      if (targetDate && (g.date || "") !== targetDate) continue;
+      if (textFilter) {
+        const hay = `${g.description} ${g.category || "Repuesto"} ${bike?.name || ""} ${bike?.plate || ""}`.toLowerCase();
+        if (!hay.includes(textFilter)) continue;
+      }
+      items.push({ type: "gasto", sortDate: g.date || "", data: g, bike });
+    }
+  }
+
+  items.sort((a, b) => (b.sortDate || "").localeCompare(a.sortDate || ""));
+
+  if (items.length === 0) {
+    container.innerHTML = `<div class="px-5 py-8 text-center text-xs text-gray-400 italic">${escapeHtml(t("hist_empty"))}</div>`;
     return;
   }
 
-  container.innerHTML = matches
-    .map((r) => {
-      const bike = erpState.bikes.find((b) => b.id === r.bikeId);
-      const docsCount = (r.documents || []).length;
-      return `
-        <div class="rounded-2xl bg-slate-800 border border-slate-700 p-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div class="space-y-0.5">
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="font-extrabold text-sm text-white">${escapeHtml(r.clientName)}</span>
-              <span class="text-xs px-2 py-0.5 rounded bg-blue-500/20 text-blue-200 font-semibold">C.I. ${escapeHtml(r.clientCi)}</span>
-              <span class="text-xs text-emerald-300 font-bold">${escapeHtml(bike?.name || "Moto")} (${escapeHtml(t("lbl_plate"))} ${escapeHtml(bike?.plate || "—")})</span>
+  container.innerHTML = items
+    .map((item) => {
+      if (item.type === "rental") {
+        const r = item.data;
+        const bike = item.bike;
+        const analysis = analyzeRentalPayments(r);
+        const docsCount = (r.documents || []).length;
+        const statusPill =
+          r.status === "active"
+            ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">${escapeHtml(t("opt_status_active"))}</span>`
+            : r.status === "future"
+            ? `<span class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold">${escapeHtml(t("opt_status_future"))}</span>`
+            : `<span class="px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 text-[10px] font-bold">${escapeHtml(t("opt_status_completed"))}</span>`;
+
+        return `
+          <div class="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-[#FAFAFC] transition-colors">
+            <div class="flex items-center gap-3 min-w-[220px]">
+              <div class="w-10 h-10 rounded-2xl bg-[#F5F5F7] flex items-center justify-center text-lg flex-shrink-0">🏍️</div>
+              <div class="space-y-0.5">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-bold text-sm text-gray-900">${escapeHtml(r.clientName)}</span>
+                  <span class="text-[11px] text-gray-400">C.I. ${escapeHtml(r.clientCi)}</span>
+                  ${statusPill}
+                </div>
+                <p class="text-xs text-gray-500">
+                  ${escapeHtml(bike?.name || "Moto")} (${escapeHtml(bike?.plate || "—")}) • ${formatDateFr(r.startDate)} → ${r.endDate ? formatDateFr(r.endDate) : escapeHtml(t("lbl_ongoing"))}
+                </p>
+                <p class="text-[11px] font-semibold">
+                  <span class="text-emerald-700">${formatGs(analysis.totalPaidAmount)}</span>
+                  ${analysis.unpaidAmount > 0 ? `<span class="text-red-600 ml-2">• ${escapeHtml(t("lbl_unpaid_short"))} ${formatGs(analysis.unpaidAmount)}</span>` : ""}
+                </p>
+              </div>
             </div>
-            <p class="text-xs text-slate-300">
-              ${escapeHtml(t("police_period"))} <strong>${formatDateFr(r.startDate)}</strong> ${escapeHtml(t("police_to"))} <strong>${r.endDate ? formatDateFr(r.endDate) : escapeHtml(t("police_present"))}</strong>
-              • Tel : ${escapeHtml(r.clientPhone)} • ${escapeHtml(t("police_address"))} ${escapeHtml(r.clientAddress || "—")}
-            </p>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" onclick="openEditRentalModal('${r.id}')" class="px-3 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-gray-200 text-gray-900 text-[11px] font-semibold cursor-pointer">
+                ✏️ ${escapeHtml(t("btn_edit"))}
+              </button>
+              <button type="button" onclick="openMonthlyCalendarModal('${r.id}')" class="px-3 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-gray-200 text-gray-900 text-[11px] font-semibold cursor-pointer">
+                📅 ${escapeHtml(t("btn_calendar"))}
+              </button>
+              <button type="button" onclick="openContractDocsModal('${r.id}')" class="px-3 py-1.5 rounded-full bg-gray-900 hover:bg-gray-800 text-white text-[11px] font-semibold cursor-pointer">
+                📁 (${docsCount})
+              </button>
+            </div>
           </div>
-          <button type="button" onclick="openContractDocsModal('${r.id}')" class="px-3.5 py-2 rounded-full bg-[#34D186] hover:bg-emerald-400 text-black text-xs font-black cursor-pointer">
-            ${escapeHtml(t("police_btn_docs"))} (${docsCount})
-          </button>
+        `;
+      }
+
+      // Gasto item
+      const g = item.data;
+      const bike = item.bike;
+      const catLabel = g.category || "Repuesto";
+      const methodLabel = g.method === "transferencia" ? `🏦 ${t("ratio_bank")}` : `💵 ${t("ratio_cash")}`;
+      return `
+        <div class="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-[#FAFAFC] transition-colors">
+          <div class="flex items-center gap-3 min-w-[220px]">
+            <div class="w-10 h-10 rounded-2xl bg-amber-50 flex items-center justify-center text-lg flex-shrink-0">💸</div>
+            <div class="space-y-0.5">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-bold text-sm text-gray-900">${escapeHtml(g.description)}</span>
+                <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">${escapeHtml(catLabel)}</span>
+              </div>
+              <p class="text-xs text-gray-500">
+                ${bike ? escapeHtml(bike.name) : escapeHtml(t("general_workshop"))} • ${formatDateFr(g.date)} • ${escapeHtml(methodLabel)}
+              </p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-sm text-amber-700 tabular-nums">- ${formatGs(g.amount)}</span>
+            <button type="button" onclick="openEditRepuestoModal('${g.id}')" class="px-3 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-gray-200 text-gray-900 text-[11px] font-semibold cursor-pointer">
+              ✏️ ${escapeHtml(t("btn_edit"))}
+            </button>
+            <button type="button" onclick="deleteRepuesto('${g.id}')" class="p-1.5 rounded-full text-gray-400 hover:text-red-600 cursor-pointer text-xs">🗑️</button>
+          </div>
         </div>
       `;
     })
@@ -1547,11 +1645,18 @@ function populateSelectDropdowns() {
     .map((b) => `<option value="${b.id}">${escapeHtml(b.name)} (${escapeHtml(b.plate || "—")})</option>`)
     .join("");
 
-  const policeBikeSel = document.getElementById("police-bike-select");
-  if (policeBikeSel) {
-    const prev = policeBikeSel.value;
-    policeBikeSel.innerHTML = `<option value="">${escapeHtml(t("police_all_bikes"))}</option>${bikeOptions}`;
-    policeBikeSel.value = prev;
+  const histBikeSel = document.getElementById("history-bike-select");
+  if (histBikeSel) {
+    const prev = histBikeSel.value;
+    histBikeSel.innerHTML = `<option value="">${escapeHtml(t("police_all_bikes"))}</option>${bikeOptions}`;
+    histBikeSel.value = prev;
+  }
+
+  const editRentalBikeSel = document.getElementById("edit-rental-bike");
+  if (editRentalBikeSel) {
+    const prev = editRentalBikeSel.value;
+    editRentalBikeSel.innerHTML = bikeOptions;
+    if (prev) editRentalBikeSel.value = prev;
   }
 
   const repBikeSel = document.getElementById("repuesto-bike-select");
@@ -1664,6 +1769,38 @@ function submitBikeForm(e) {
   saveState();
 }
 
+function populateExistingClientsDropdown() {
+  const sel = document.getElementById("rental-existing-client");
+  if (!sel) return;
+  const seen = new Map();
+  for (const r of erpState.rentals) {
+    if (!r.clientName) continue;
+    const key = (r.clientCi || r.clientName).trim().toLowerCase();
+    if (!seen.has(key)) seen.set(key, r);
+  }
+  const opts = [...seen.values()].map(
+    (c, idx) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.clientName)} (${escapeHtml(c.clientCi || "—")})</option>`
+  );
+  sel.innerHTML = `<option value="">${escapeHtml(t("opt_new_client"))}</option>${opts.join("")}`;
+}
+
+function prefillExistingClient() {
+  const selId = document.getElementById("rental-existing-client")?.value;
+  if (!selId) {
+    document.getElementById("rental-client-name").value = "";
+    document.getElementById("rental-client-ci").value = "";
+    document.getElementById("rental-client-phone").value = "";
+    document.getElementById("rental-client-address").value = "";
+    return;
+  }
+  const ref = erpState.rentals.find((r) => r.id === selId);
+  if (!ref) return;
+  document.getElementById("rental-client-name").value = ref.clientName || "";
+  document.getElementById("rental-client-ci").value = ref.clientCi || "";
+  document.getElementById("rental-client-phone").value = ref.clientPhone || "";
+  document.getElementById("rental-client-address").value = ref.clientAddress || "";
+}
+
 function openRentalModal(defaultBikeId = "", defaultType = "active") {
   const sel = document.getElementById("rental-bike-select");
   const typeSel = document.getElementById("rental-type-select");
@@ -1676,6 +1813,7 @@ function openRentalModal(defaultBikeId = "", defaultType = "active") {
     })
     .join("");
 
+  populateExistingClientsDropdown();
   if (defaultBikeId) sel.value = defaultBikeId;
   if (typeSel) typeSel.value = defaultType;
   if (dateInp) dateInp.value = getTodayIso();
@@ -1747,8 +1885,11 @@ function submitRentalForm(e) {
 
 function openRepuestoModal(defaultBikeId = "") {
   populateSelectDropdowns();
+  document.getElementById("repuesto-modal-title").textContent = t("modal_rep_title");
+  document.getElementById("repuesto-form-id").value = "";
+  document.getElementById("repuesto-category").value = "Repuesto";
   const sel = document.getElementById("repuesto-bike-select");
-  if (sel && defaultBikeId) sel.value = defaultBikeId;
+  if (sel) sel.value = defaultBikeId || "";
   document.getElementById("repuesto-desc").value = "";
   document.getElementById("repuesto-amount").value = "";
   document.getElementById("repuesto-method").value = "cash";
@@ -1756,16 +1897,39 @@ function openRepuestoModal(defaultBikeId = "") {
   openModal("repuesto-modal");
 }
 
+function openEditRepuestoModal(repId) {
+  const rep = erpState.repuestos.find((r) => r.id === repId);
+  if (!rep) return;
+  populateSelectDropdowns();
+  document.getElementById("repuesto-modal-title").textContent = t("modal_rep_edit_title");
+  document.getElementById("repuesto-form-id").value = rep.id;
+  document.getElementById("repuesto-category").value = rep.category || "Repuesto";
+  document.getElementById("repuesto-bike-select").value = rep.bikeId || "";
+  document.getElementById("repuesto-desc").value = rep.description || "";
+  document.getElementById("repuesto-amount").value = rep.amount || 0;
+  document.getElementById("repuesto-method").value = rep.method || "cash";
+  document.getElementById("repuesto-date").value = rep.date || getTodayIso();
+  openModal("repuesto-modal");
+}
+
 function submitRepuestoForm(e) {
   e.preventDefault();
-  erpState.repuestos.push({
-    id: `rep-${Date.now()}`,
+  const id = document.getElementById("repuesto-form-id").value;
+  const payload = {
+    category: document.getElementById("repuesto-category").value || "Repuesto",
     bikeId: document.getElementById("repuesto-bike-select").value,
     description: document.getElementById("repuesto-desc").value.trim(),
     amount: Number(document.getElementById("repuesto-amount").value) || 0,
     method: document.getElementById("repuesto-method").value,
     date: document.getElementById("repuesto-date").value || getTodayIso()
-  });
+  };
+
+  if (id) {
+    const existing = erpState.repuestos.find((r) => r.id === id);
+    if (existing) Object.assign(existing, payload);
+  } else {
+    erpState.repuestos.push({ id: `rep-${Date.now()}`, ...payload });
+  }
   closeModal("repuesto-modal");
   saveState();
 }
@@ -2550,12 +2714,225 @@ async function triggerDailyWhatsAppCheck() {
 }
 
 // ==========================================================================
+// 13C. QUICK RENTAL HUB, MONTHLY PAYMENT CALENDAR & EDIT RENTAL MODAL
+// ==========================================================================
+function openQuickRentalHubModal() {
+  const container = document.getElementById("quick-end-rentals-list");
+  if (container) {
+    const actives = erpState.rentals.filter((r) => r.status === "active");
+    if (actives.length === 0) {
+      container.innerHTML = `<p class="text-xs text-gray-400 italic py-4 text-center bg-gray-50 rounded-2xl">${escapeHtml(t("qa_no_active_rentals"))}</p>`;
+    } else {
+      container.innerHTML = actives
+        .map((r) => {
+          const bike = erpState.bikes.find((b) => b.id === r.bikeId);
+          return `
+            <div class="rounded-2xl border border-gray-200 bg-white px-4 py-3 flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <p class="font-bold text-sm text-gray-900 truncate">${escapeHtml(r.clientName)}</p>
+                <p class="text-xs text-gray-500 truncate">${escapeHtml(bike?.name || "Moto")} • ${formatDateFr(r.startDate)}</p>
+              </div>
+              <button type="button" onclick="closeModal('quick-rental-hub-modal'); endRentalAndSwitchPrompt('${r.id}')" class="px-3.5 py-2 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold cursor-pointer whitespace-nowrap">
+                ${escapeHtml(t("qa_btn_end_now"))}
+              </button>
+            </div>
+          `;
+        })
+        .join("");
+    }
+  }
+  openModal("quick-rental-hub-modal");
+}
+
+function openMonthlyCalendarModal(rentalId) {
+  const rental = erpState.rentals.find((r) => r.id === rentalId);
+  if (!rental) return;
+  calendarRentalId = rentalId;
+  const refIso = rental.status === "completed" && rental.endDate ? rental.endDate : getTodayIso();
+  const [y, m] = refIso.split("-").map(Number);
+  calendarYear = y;
+  calendarMonth = m - 1;
+  renderMonthlyCalendar();
+  openModal("monthly-calendar-modal");
+}
+
+function shiftCalendarMonth(delta) {
+  calendarMonth += delta;
+  if (calendarMonth < 0) {
+    calendarMonth = 11;
+    calendarYear--;
+  } else if (calendarMonth > 11) {
+    calendarMonth = 0;
+    calendarYear++;
+  }
+  renderMonthlyCalendar();
+}
+
+function jumpCalendarToday() {
+  const now = new Date();
+  calendarYear = now.getFullYear();
+  calendarMonth = now.getMonth();
+  renderMonthlyCalendar();
+}
+
+function cycleCalendarDay(rentalId, dateStr) {
+  const rental = erpState.rentals.find((r) => r.id === rentalId);
+  if (!rental) return;
+  if (!rental.payments) rental.payments = {};
+  const cur = rental.payments[dateStr];
+  const inPeriod =
+    dateStr >= rental.startDate && (!rental.endDate || dateStr <= rental.endDate);
+
+  if (!cur) {
+    rental.payments[dateStr] = { status: "paid", method: "cash", amount: DAILY_RATE, updatedAt: Date.now() };
+  } else if (cur.status === "paid" && cur.method === "cash") {
+    rental.payments[dateStr] = { status: "paid", method: "transferencia", amount: DAILY_RATE, updatedAt: Date.now() };
+  } else if (cur.status === "paid" && cur.method === "transferencia") {
+    rental.payments[dateStr] = { status: "unpaid", method: null, amount: DAILY_RATE, updatedAt: Date.now() };
+  } else if (inPeriod) {
+    rental.payments[dateStr] = { status: "paid", method: "cash", amount: DAILY_RATE, updatedAt: Date.now() };
+  } else {
+    delete rental.payments[dateStr];
+  }
+  saveState();
+  renderMonthlyCalendar();
+}
+
+function renderMonthlyCalendar() {
+  const rental = erpState.rentals.find((r) => r.id === calendarRentalId);
+  if (!rental) return;
+  const bike = erpState.bikes.find((b) => b.id === rental.bikeId);
+  const today = getTodayIso();
+
+  document.getElementById("cal-modal-subtitle").textContent = `${rental.clientName} — ${bike?.name || "Moto"}`;
+  const locale = currentAdminLang === "fr" ? "fr-FR" : currentAdminLang === "en" ? "en-US" : "es-ES";
+  const monthLabel = new Date(calendarYear, calendarMonth, 1).toLocaleDateString(locale, {
+    month: "long",
+    year: "numeric"
+  });
+  document.getElementById("cal-month-label").textContent = monthLabel;
+
+  const weekdaysRow = document.getElementById("cal-weekdays-row");
+  if (weekdaysRow) {
+    weekdaysRow.innerHTML = t("cal_weekdays")
+      .split(",")
+      .map((d) => `<div class="py-1">${escapeHtml(d)}</div>`)
+      .join("");
+  }
+
+  const firstDay = new Date(calendarYear, calendarMonth, 1);
+  const startOffset = (firstDay.getDay() + 6) % 7; // Monday = 0
+  const daysInMonth = new Date(calendarYear, calendarMonth + 1, 0).getDate();
+  const ymPrefix = `${calendarYear}-${String(calendarMonth + 1).padStart(2, "0")}`;
+
+  let monthPaid = 0;
+  let monthUnpaid = 0;
+  const cells = [];
+
+  for (let i = 0; i < startOffset; i++) {
+    cells.push(`<div></div>`);
+  }
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const iso = `${ymPrefix}-${String(day).padStart(2, "0")}`;
+    const p = rental.payments?.[iso];
+    const inPeriod = iso >= rental.startDate && (!rental.endDate || iso <= rental.endDate);
+    const isToday = iso === today;
+
+    let cls = "bg-[#FAFAFC] text-gray-400 border-gray-100 hover:border-gray-300";
+    let icon = "·";
+
+    if (p?.status === "paid" && p.method === "cash") {
+      cls = "bg-emerald-100 text-emerald-900 border-emerald-300";
+      icon = "💵";
+      monthPaid += Number(p.amount) || DAILY_RATE;
+    } else if (p?.status === "paid" && p.method === "transferencia") {
+      cls = "bg-indigo-100 text-indigo-900 border-indigo-300";
+      icon = "🏦";
+      monthPaid += Number(p.amount) || DAILY_RATE;
+    } else if (p?.status === "unpaid") {
+      cls = "bg-red-100 text-red-700 border-red-300";
+      icon = "✕";
+      monthUnpaid += DAILY_RATE;
+    } else if (inPeriod && iso < today) {
+      cls = "bg-red-50 text-red-600 border-red-200";
+      icon = "✕";
+      monthUnpaid += DAILY_RATE;
+    } else if (inPeriod && iso === today) {
+      cls = "bg-amber-50 text-amber-800 border-amber-300";
+      icon = "?";
+    } else if (inPeriod) {
+      cls = "bg-white text-gray-700 border-gray-200";
+      icon = "•";
+    }
+
+    cells.push(`
+      <button type="button" onclick="cycleCalendarDay('${rental.id}', '${iso}')" title="${formatDateFr(iso)}" class="flex flex-col items-center justify-center rounded-xl border py-2 px-1 text-[11px] font-bold cursor-pointer hover:scale-[1.04] transition-transform ${cls} ${isToday ? "ring-2 ring-black" : ""}">
+        <span>${day}</span>
+        <span class="text-xs leading-tight mt-0.5">${icon}</span>
+      </button>
+    `);
+  }
+
+  document.getElementById("cal-days-grid").innerHTML = cells.join("");
+  document.getElementById("cal-month-paid-val").textContent = formatGs(monthPaid);
+  document.getElementById("cal-month-unpaid-val").textContent = formatGs(monthUnpaid);
+}
+
+function openEditRentalModal(rentalId) {
+  const rental = erpState.rentals.find((r) => r.id === rentalId);
+  if (!rental) return;
+  populateSelectDropdowns();
+  document.getElementById("edit-rental-id").value = rental.id;
+  document.getElementById("edit-rental-bike").value = rental.bikeId || "";
+  document.getElementById("edit-rental-status").value = rental.status || "active";
+  document.getElementById("edit-rental-name").value = rental.clientName || "";
+  document.getElementById("edit-rental-ci").value = rental.clientCi || "";
+  document.getElementById("edit-rental-phone").value = rental.clientPhone || "";
+  document.getElementById("edit-rental-deposit").value = rental.depositAmount || 0;
+  document.getElementById("edit-rental-address").value = rental.clientAddress || "";
+  document.getElementById("edit-rental-start").value = rental.startDate || getTodayIso();
+  document.getElementById("edit-rental-end").value = rental.endDate || "";
+  openModal("edit-rental-modal");
+}
+
+function submitEditRentalForm(e) {
+  e.preventDefault();
+  const id = document.getElementById("edit-rental-id").value;
+  const rental = erpState.rentals.find((r) => r.id === id);
+  if (!rental) return;
+
+  const oldBikeId = rental.bikeId;
+  const newBikeId = document.getElementById("edit-rental-bike").value;
+  const newStatus = document.getElementById("edit-rental-status").value;
+
+  rental.bikeId = newBikeId;
+  rental.status = newStatus;
+  rental.clientName = document.getElementById("edit-rental-name").value.trim();
+  rental.clientCi = document.getElementById("edit-rental-ci").value.trim();
+  rental.clientPhone = document.getElementById("edit-rental-phone").value.trim();
+  rental.depositAmount = Number(document.getElementById("edit-rental-deposit").value) || 0;
+  rental.clientAddress = document.getElementById("edit-rental-address").value.trim();
+  rental.startDate = document.getElementById("edit-rental-start").value || rental.startDate;
+  rental.endDate = document.getElementById("edit-rental-end").value || null;
+
+  // Sync bike statuses cleanly
+  [oldBikeId, newBikeId].forEach((bid) => {
+    const bike = erpState.bikes.find((b) => b.id === bid);
+    if (!bike || bike.status === "maintenance") return;
+    const hasActive = erpState.rentals.some((r) => r.bikeId === bid && r.status === "active");
+    bike.status = hasActive ? "rented" : "available";
+  });
+
+  closeModal("edit-rental-modal");
+  saveState();
+}
+
+// ==========================================================================
 // 14. INITIALIZATION & LIVE CROSS-DEVICE AUTO-SYNC
 // ==========================================================================
 document.addEventListener("DOMContentLoaded", () => {
   checkAuthOnLoad();
-  const policeDateInp = document.getElementById("police-date-input");
-  if (policeDateInp) policeDateInp.value = getTodayIso();
   const dnitMonthInp = document.getElementById("dnit-month-picker");
   if (dnitMonthInp) dnitMonthInp.value = getCurrentYm();
 
