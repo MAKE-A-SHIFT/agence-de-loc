@@ -13,6 +13,8 @@ const DB_KEY = "glmotors_erp_state_v1";
 const HIST_PREFIX = "glmotors_wa_hist_";
 const LEAD_PREFIX = "glmotors_wa_lead_";
 const LEADS_LIST_KEY = "glmotors_wa_leads_list";
+const HANDOFFS_KEY = "glmotors_wa_handoffs";
+const HANDOFF_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 const MAX_HISTORY_MESSAGES = 4;
 const HIST_TTL_SECONDS = 60 * 60 * 48; // 48 hours
 const LEAD_TTL_SECONDS = 60 * 60 * 24 * 14; // 14 days
@@ -227,12 +229,19 @@ function buildPostDetailsPrompt(lang) {
   const langName = lang === "fr" ? "francés" : lang === "en" ? "inglés" : "español paraguayo";
   return [
     "Asistente WhatsApp de G&L MOTORS E.A.S. (alquiler de motos en Cacique Areguá, Paraguay).",
-    "El prospecto YA recibió todos los detalles estándar (requisitos: Cédula, Registro, Antecedentes; 50.000 Gs/día; primeros 5 días = 250.000 Gs adelantados, NO es entrega extra; cuenta Bolt GRATIS; link Google Maps).",
-    `Responde en ${langName}, en MÁXIMO 1-2 frases.`,
-    "REGLA CRÍTICA DE RELEVO:",
-    "- Si SOLO confirma que viene o agradece (ej: 'ok', 'dale', 'gracias', 'voy hoy', 'perfecto', 'mañana paso'), responde amable recordando traer Cédula y Registro originales.",
-    "- Si hace CUALQUIER pregunta particular, pide excepción, negocia precio, pregunta por stock exacto, delivery, forma de pago especial o algo que no esté en el resumen estándar, EMPIEZA tu respuesta exactamente con '[HANDOFF] ' seguido de 1 frase amable diciendo que ya le avisaste al encargado para responderle en breve."
-  ].join(" ");
+    "BASE DE CONOCIMIENTO OFICIAL (responde SIEMPRE directo y SIN [HANDOFF] para estas preguntas básicas):",
+    "- CASCO: NO incluimos ni entregamos casco. Cada conductor debe traer su propio casco.",
+    "- ZONA AUTORIZADA: SOLO para circular en la zona de Asunción a Areguá / Gran Asunción. NO está permitido salir fuera de esta zona (tampoco para viajes largos o turismo fuera de Asunción–Areguá).",
+    "- SIN BOLT / USO PERSONAL / TURISTA: SÍ se puede alquilar sin cuenta Bolt, pero SIEMPRE únicamente dentro de la zona de Asunción a Areguá y con los mismos requisitos y tarifa.",
+    "- TARIFAS Y PAGOS: 50.000 Gs/día no negociable. Al retirar se abonan los primeros 5 días adelantados = 250.000 Gs (NO es entrega extra: del día 1 al día 5 pagás 0 Gs, y recién desde el día 6 pagás 50.000 Gs/día). Pagos en Efectivo, Transferencia SIPAP (Banco Mango Alias C.I. 4274384) o Tarjeta.",
+    "- CUENTA BOLT: 100% GRATIS si el cliente quiere trabajar en Bolt.",
+    "- MANTENIMIENTO Y ASISTENCIA: Taller propio en Cacique Areguá, mantenimiento semanal 100% incluido, asistencia 7/7 dentro de la zona Areguá–Asunción.",
+    "- DOCUMENTOS Y UBICACIÓN: Cédula (o Pasaporte), Registro de moto al día y Antecedentes Policiales vigentes. Traer Cédula y Registro originales al taller (https://maps.app.goo.gl/qwPeBmJQ6Aks47R29).",
+    `Responde en ${langName}, en MÁXIMO 1-2 frases directas y claras.`,
+    "REGLA CRÍTICA DE RELEVO ([HANDOFF]):",
+    "- Si SOLO confirma que viene, agradece o hace cualquiera de las preguntas básicas listadas arriba (casco, zona, turismo, usar sin Bolt, precio, 250k, documentos, ubicación, pagos, mantenimiento, asistencia), responde directo SIN '[HANDOFF]'.",
+    "- SOLO empieza tu respuesta exactamente con '[HANDOFF] ' (seguido de 1 frase amable diciendo que ya le avisaste al encargado para responderle en breve) si pide una excepción, no tiene algún documento, negocia precio/descuento/cuotas, pide delivery a domicilio, pregunta por stock exacto en vivo de un modelo específico ahora mismo, o hace una queja/consulta especial fuera de estas reglas."
+  ].join("\n");
 }
 
 async function callGemini(apiKey, systemPrompt, history, userMessage) {
@@ -290,6 +299,73 @@ async function sendMetaWhatsAppText(to, body) {
   return r.ok;
 }
 
+async function sendMetaTemplate(to, templateName, languageCode = "es", params = []) {
+  const token = process.env.WHATSAPP_TOKEN;
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  if (!token || !phoneNumberId || !to || !templateName) return false;
+
+  const components = params.length
+    ? [{ type: "body", parameters: params.map((p) => ({ type: "text", text: String(p) })) }]
+    : [];
+
+  const r = await fetch(`https://graph.facebook.com/v21.0/${phoneNumberId}/messages`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      messaging_product: "whatsapp",
+      to: normalizePhone(to),
+      type: "template",
+      template: {
+        name: templateName,
+        language: { code: languageCode },
+        components
+      }
+    })
+  });
+  return r.ok;
+}
+
+async function sendTelegramAlert(text) {
+  const botToken = process.env.TELEGRAM_BOT_TOKEN;
+  const chatId = process.env.TELEGRAM_CHAT_ID;
+  if (!botToken || !chatId || !text) return false;
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text: text.slice(0, 3500) })
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function saveHandoffLog(upstash, from, msg) {
+  if (!upstash) return;
+  const raw = await upstashCmd(upstash, ["GET", HANDOFFS_KEY]);
+  let list = [];
+  if (raw) {
+    try {
+      list = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (!Array.isArray(list)) list = [];
+    } catch {
+      list = [];
+    }
+  }
+  list.unshift({ from, msg: String(msg || "").slice(0, 500), at: Date.now() });
+  await upstashCmd(upstash, [
+    "SET",
+    HANDOFFS_KEY,
+    JSON.stringify(list.slice(0, 20)),
+    "EX",
+    String(HANDOFF_TTL_SECONDS)
+  ]);
+}
+
 function getAdminPhones() {
   const raw = process.env.ADMIN_PHONES || "595995620416";
   return raw
@@ -298,10 +374,19 @@ function getAdminPhones() {
     .filter(Boolean);
 }
 
-async function notifyAdmins(from, msg) {
+function isAdminPhone(phone) {
+  return getAdminPhones().some((ap) => phonesMatch(ap, phone));
+}
+
+async function notifyAdmins(upstash, from, msg) {
+  await saveHandoffLog(upstash, from, msg);
+  await sendTelegramAlert(msg);
+
+  const alertTemplate = process.env.WHATSAPP_ADMIN_ALERT_TEMPLATE || "";
   for (const adminPhone of getAdminPhones()) {
-    if (!phonesMatch(adminPhone, from)) {
-      await sendMetaWhatsAppText(adminPhone, msg);
+    let ok = await sendMetaWhatsAppText(adminPhone, msg);
+    if (!ok && alertTemplate) {
+      ok = await sendMetaTemplate(adminPhone, alertTemplate, "es", [from]);
     }
   }
 }
@@ -402,6 +487,7 @@ module.exports = async function handler(req, res) {
             "¡Recibido! 🙌 Ya le avisé al equipo de G&L MOTORS."
           );
           await notifyAdmins(
+            upstash,
             from,
             `📎 ARCHIVO DE CHOFER ACTIVO\n${activeRental.clientName} (+${from})\nTipo: ${message.type}\n👉 https://wa.me/${from}`
           );
@@ -421,6 +507,7 @@ module.exports = async function handler(req, res) {
 
         await sendMetaWhatsAppText(from, getDocsReceivedReply(lang));
         await notifyAdmins(
+          upstash,
           from,
           `📎 DOCUMENTOS RECIBIDOS (WhatsApp)\nProspecto: +${from}\nTipo: ${message.type}\n👉 Revisá y coordiná entrega: https://wa.me/${from}`
         );
@@ -432,6 +519,29 @@ module.exports = async function handler(req, res) {
       // ------------------------------------------------------------------
       const userText = (message.text?.body || "").trim();
       if (!userText) return res.status(200).json({ ok: true, ignored: true });
+
+      // Admin Keep-Alive Command ("ping" or "admin") to keep Meta's 24h alert window open
+      if (isAdminPhone(from) && /^(ping|admin|\/admin)$/i.test(userText)) {
+        const rawLog = await upstashCmd(upstash, ["GET", HANDOFFS_KEY]);
+        let recent = [];
+        if (rawLog) {
+          try {
+            recent = typeof rawLog === "string" ? JSON.parse(rawLog) : rawLog;
+            if (!Array.isArray(recent)) recent = [];
+          } catch {
+            recent = [];
+          }
+        }
+        const summary = recent
+          .slice(0, 3)
+          .map((h) => `• +${h.from}: ${String(h.msg || "").replace(/\s+/g, " ").slice(0, 120)}`)
+          .join("\n");
+        const reply =
+          `✅ Ventana de alertas Admin abierta por 24h (G&L MOTORS).\n` +
+          (summary ? `\nÚltimos relevos:\n${summary}` : `\nSin relevos pendientes.`);
+        await sendMetaWhatsAppText(from, reply);
+        return res.status(200).json({ ok: true, mode: "admin_keepalive" });
+      }
 
       const apiKey = process.env.GEMINI_API_KEY;
 
@@ -480,7 +590,7 @@ module.exports = async function handler(req, res) {
             `⚠️ ALERTA TALLER G&L\nChofer: ${activeRental.clientName} (+${from})\n` +
             `Moto: ${bike?.name || "—"} (${bike?.plate || "—"})\n` +
             `Mensaje: "${userText.slice(0, 220)}"`;
-          await notifyAdmins(from, alertMsg);
+          await notifyAdmins(upstash, from, alertMsg);
         }
 
         return res.status(200).json({ ok: true, mode: "driver" });
@@ -545,6 +655,7 @@ module.exports = async function handler(req, res) {
         lead.handedOff = true;
         await upsertLead(upstash, lead);
         await notifyAdmins(
+          upstash,
           from,
           `🔔 CONSULTA PROSPECTO G&L\nProspecto: +${from}\nMensaje: "${userText.slice(0, 220)}"\n(Se le enviaron los detalles estándar)\n👉 https://wa.me/${from}`
         );
@@ -604,6 +715,7 @@ module.exports = async function handler(req, res) {
       if (needsHandoff) {
         lead.handedOff = true;
         await notifyAdmins(
+          upstash,
           from,
           `🔔 RELEVO WHATSAPP G&L\nProspecto: +${from}\nMensaje: "${userText.slice(0, 260)}"\n👉 Tomar el relevo: https://wa.me/${from}`
         );
