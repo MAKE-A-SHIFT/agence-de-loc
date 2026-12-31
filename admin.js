@@ -232,6 +232,13 @@ let cameraCapturedDataUrl = "";
 let cameraMultiPages = [];
 let pendingOnboardingDocs = [];
 let pendingRepuestoScan = null;
+let pendingRepuestoAiAnalyzed = false;
+
+// Invoice Vault modal state
+let invoicesVaultTab = "gastos"; // gastos | clients
+let invoicesVaultScope = "month"; // month | all
+let invoicesVaultSelectedKey = "";
+let vaultToastTimer = null;
 
 let growthChart = null;
 let ratioChart = null;
@@ -1957,6 +1964,7 @@ function openRepuestoModal(defaultBikeId = "") {
   document.getElementById("repuesto-date").value = getTodayIso();
   resetRepuestoFiscalFields();
   pendingRepuestoScan = null;
+  pendingRepuestoAiAnalyzed = false;
   renderRepuestoScanPreview();
   openModal("repuesto-modal");
 }
@@ -1979,6 +1987,7 @@ function openEditRepuestoModal(repId) {
   document.getElementById("repuesto-invoice-num").value = rep.invoiceNumber || "";
   document.getElementById("repuesto-timbrado").value = rep.timbrado || "";
   pendingRepuestoScan = rep.invoiceScan ? { ...rep.invoiceScan } : null;
+  pendingRepuestoAiAnalyzed = Boolean(rep.aiAnalyzed);
   renderRepuestoScanPreview();
   openModal("repuesto-modal");
 }
@@ -1997,7 +2006,8 @@ function submitRepuestoForm(e) {
     supplierRuc: document.getElementById("repuesto-ruc").value.trim(),
     invoiceNumber: document.getElementById("repuesto-invoice-num").value.trim(),
     timbrado: document.getElementById("repuesto-timbrado").value.trim(),
-    invoiceScan: pendingRepuestoScan ? { ...pendingRepuestoScan } : null
+    invoiceScan: pendingRepuestoScan ? { ...pendingRepuestoScan } : null,
+    aiAnalyzed: pendingRepuestoAiAnalyzed
   };
 
   if (id) {
@@ -2007,6 +2017,7 @@ function submitRepuestoForm(e) {
     erpState.repuestos.push({ id: `rep-${Date.now()}`, ...payload });
   }
   pendingRepuestoScan = null;
+  pendingRepuestoAiAnalyzed = false;
   closeModal("repuesto-modal");
   saveState();
 }
@@ -2534,6 +2545,9 @@ function getDnitMonthData(ym) {
         bikeName: bike?.name || "Moto 150cc",
         plate: bike?.plate || "—",
         method: entry.method === "transferencia" ? "Transferencia SIPAP" : "Efectivo",
+        rawMethod: entry.method === "transferencia" ? "transferencia" : "cash",
+        invoiceNumber: entry.invoiceNumber || "",
+        invoiceScan: entry.invoiceScan || null,
         total,
         gravada,
         iva
@@ -2606,12 +2620,14 @@ function renderDnitFiscalModule() {
   const elBalance = document.getElementById("dnit-iva-balance");
   const elStatus = document.getElementById("dnit-iva-status");
   const elPreview = document.getElementById("dnit-tx-preview");
+  const elBadge = document.getElementById("dnit-invoices-badge");
 
   if (elSales) elSales.textContent = formatGs(data.totalSales);
   if (elCount) elCount.textContent = `${data.sales.length} ${t("dnit_tx_count_suffix")}`;
   if (elDebito) elDebito.textContent = formatGs(data.ivaDebito);
   if (elCredito) elCredito.textContent = formatGs(data.ivaCredito);
   if (elBalance) elBalance.textContent = formatGs(Math.abs(data.ivaBalance));
+  if (elBadge) elBadge.textContent = String(data.purchases.length + data.sales.length);
   if (elStatus) {
     if (data.ivaBalance > 0) {
       elStatus.textContent = t("dnit_iva_to_pay");
@@ -2621,6 +2637,8 @@ function renderDnitFiscalModule() {
       elStatus.className = "text-[11px] text-emerald-400 font-medium";
     }
   }
+
+  renderDnitFiscalAlert(data);
 
   if (elPreview) {
     if (data.sales.length === 0) {
@@ -2717,6 +2735,564 @@ function renderDnitFiscalModule() {
       `;
     }
   }
+
+  const vaultModal = document.getElementById("invoices-vault-modal");
+  if (vaultModal && !vaultModal.classList.contains("hidden")) {
+    renderInvoicesVault();
+  }
+}
+
+function renderDnitFiscalAlert(data) {
+  const box = document.getElementById("dnit-fiscal-alert-box");
+  const strip = document.getElementById("vault-fiscal-alert-strip");
+  const debito = data.ivaDebito || 0;
+  const credito = data.ivaCredito || 0;
+  const diff = Math.abs(debito - credito);
+
+  let boxHtml = "";
+  let stripHtml = "";
+  let stripCls = "hidden";
+
+  if (credito > debito) {
+    // URGENT FISCAL ERROR: Credits > Taxes owed
+    const msg = t("fiscal_alert_error_desc", {
+      credito: formatGs(credito),
+      debito: formatGs(debito),
+      diff: formatGs(diff)
+    });
+    boxHtml = `
+      <div class="rounded-2xl bg-red-50 border-2 border-red-400 p-4 flex flex-wrap items-center justify-between gap-3 alert-gps-pulse">
+        <div class="flex items-start gap-3 min-w-[240px] flex-1">
+          <span class="text-xl leading-none mt-0.5 shrink-0">🚨</span>
+          <div>
+            <p class="text-xs sm:text-sm font-black text-red-800 tracking-tight">${escapeHtml(t("fiscal_alert_error_title"))}</p>
+            <p class="text-xs text-red-900 mt-0.5 leading-relaxed">${escapeHtml(msg)}</p>
+          </div>
+        </div>
+        <button type="button" onclick="openInvoicesVaultModal('gastos')" class="px-4 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer shadow-sm shrink-0">
+          ${escapeHtml(t("fiscal_alert_error_cta"))}
+        </button>
+      </div>`;
+    stripCls = "px-5 py-2.5 border-b border-red-200 bg-red-50 text-red-900 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 shrink-0";
+    stripHtml = `<span>🚨 <strong>${escapeHtml(t("fiscal_alert_error_title"))}</strong> — ${escapeHtml(formatGs(diff))}</span>`;
+  } else if (debito > credito) {
+    // TAX OPTIMIZATION POSSIBLE: Credits < Taxes owed
+    const msg = t("fiscal_alert_opt_desc", {
+      credito: formatGs(credito),
+      debito: formatGs(debito),
+      diff: formatGs(diff)
+    });
+    boxHtml = `
+      <div class="rounded-2xl bg-amber-50 border-2 border-amber-300 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-start gap-3 min-w-[240px] flex-1">
+          <span class="text-xl leading-none mt-0.5 shrink-0">💡</span>
+          <div>
+            <p class="text-xs sm:text-sm font-black text-amber-950 tracking-tight">${escapeHtml(t("fiscal_alert_opt_title"))}</p>
+            <p class="text-xs text-amber-900 mt-0.5 leading-relaxed">${escapeHtml(msg)}</p>
+          </div>
+        </div>
+        <button type="button" onclick="openFiscalInvoiceScanner()" class="px-4 py-2 rounded-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer shadow-sm shrink-0">
+          📷 ${escapeHtml(t("fiscal_alert_opt_cta"))}
+        </button>
+      </div>`;
+    stripCls = "px-5 py-2.5 border-b border-amber-200 bg-amber-50 text-amber-950 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 shrink-0";
+    stripHtml = `<span>💡 <strong>${escapeHtml(t("fiscal_alert_opt_title"))}</strong> — ${escapeHtml(formatGs(diff))}</span>`;
+  } else if (debito > 0 && debito === credito) {
+    boxHtml = `
+      <div class="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-bold text-emerald-900 flex items-center gap-2">
+        <span>✅</span><span>${escapeHtml(t("fiscal_alert_balanced"))}</span>
+      </div>`;
+    stripCls = "px-5 py-2 border-b border-emerald-200 bg-emerald-50 text-emerald-900 text-xs font-semibold shrink-0";
+    stripHtml = `<span>✅ ${escapeHtml(t("fiscal_alert_balanced"))}</span>`;
+  }
+
+  if (box) {
+    if (boxHtml) {
+      box.classList.remove("hidden");
+      box.innerHTML = boxHtml;
+    } else {
+      box.classList.add("hidden");
+      box.innerHTML = "";
+    }
+  }
+  if (strip) {
+    strip.className = stripCls;
+    strip.innerHTML = stripHtml;
+  }
+}
+
+// ==========================================================================
+// 13B-2. COFFRE-FORT FACTURES (GASTOS & CLIENTS — SCAN + MÉTA-DONNÉES IA)
+// ==========================================================================
+function openInvoicesVaultModal(defaultTab = "gastos") {
+  invoicesVaultTab = defaultTab === "clients" ? "clients" : "gastos";
+  invoicesVaultSelectedKey = "";
+  renderInvoicesVault();
+  openModal("invoices-vault-modal");
+}
+
+function setInvoicesVaultTab(tab) {
+  invoicesVaultTab = tab === "clients" ? "clients" : "gastos";
+  invoicesVaultSelectedKey = "";
+  renderInvoicesVault();
+}
+
+function setInvoicesVaultScope(scope) {
+  invoicesVaultScope = scope === "all" ? "all" : "month";
+  invoicesVaultSelectedKey = "";
+  renderInvoicesVault();
+}
+
+function getVaultItems() {
+  const ym = document.getElementById("dnit-month-picker")?.value || getCurrentYm();
+  const isMonth = invoicesVaultScope === "month";
+
+  const gastos = (erpState.repuestos || [])
+    .filter((rep) => !isMonth || (rep.date || "").startsWith(ym))
+    .sort((a, b) => (b.date || "").localeCompare(a.date || ""))
+    .map((rep) => ({ key: `gasto:${rep.id}`, rep }));
+
+  const clients = [];
+  for (const rental of erpState.rentals || []) {
+    const bike = erpState.bikes.find((b) => b.id === rental.bikeId);
+    const payments = rental.payments || {};
+    for (const [dateStr, entry] of Object.entries(payments)) {
+      if (!entry || entry.status !== "paid") continue;
+      if (isMonth && !dateStr.startsWith(ym)) continue;
+      clients.push({
+        key: `client:${rental.id}:${dateStr}`,
+        rentalId: rental.id,
+        date: dateStr,
+        rental,
+        bike,
+        entry,
+        total: Number(entry.amount) || DAILY_RATE
+      });
+    }
+  }
+  clients.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+
+  return { gastos, clients, ym };
+}
+
+function renderInvoicesVault() {
+  const { gastos, clients, ym } = getVaultItems();
+
+  // Refresh live fiscal alert strip inside modal for the selected month
+  renderDnitFiscalAlert(getDnitMonthData(ym));
+
+  // Scope toggle styles
+  const sMonth = document.getElementById("vault-scope-month");
+  const sAll = document.getElementById("vault-scope-all");
+  if (sMonth && sAll) {
+    sMonth.className =
+      invoicesVaultScope === "month"
+        ? "px-3 py-1 rounded-full cursor-pointer transition-all bg-white text-gray-950 shadow-xs"
+        : "px-3 py-1 rounded-full cursor-pointer transition-all text-neutral-300 hover:text-white";
+    sAll.className =
+      invoicesVaultScope === "all"
+        ? "px-3 py-1 rounded-full cursor-pointer transition-all bg-white text-gray-950 shadow-xs"
+        : "px-3 py-1 rounded-full cursor-pointer transition-all text-neutral-300 hover:text-white";
+  }
+
+  // Tab styles & counts
+  const tGastos = document.getElementById("vault-tab-gastos");
+  const tClients = document.getElementById("vault-tab-clients");
+  const cGastos = document.getElementById("vault-count-gastos");
+  const cClients = document.getElementById("vault-count-clients");
+  if (cGastos) cGastos.textContent = String(gastos.length);
+  if (cClients) cClients.textContent = String(clients.length);
+  if (tGastos && tClients) {
+    tGastos.className =
+      invoicesVaultTab === "gastos"
+        ? "px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer bg-white text-gray-950 shadow-xs"
+        : "px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer text-gray-500 hover:text-gray-900";
+    tClients.className =
+      invoicesVaultTab === "clients"
+        ? "px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer bg-white text-gray-950 shadow-xs"
+        : "px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer text-gray-500 hover:text-gray-900";
+  }
+
+  const activeList = invoicesVaultTab === "gastos" ? gastos : clients;
+  if (activeList.length > 0 && !activeList.some((it) => it.key === invoicesVaultSelectedKey)) {
+    invoicesVaultSelectedKey = activeList[0].key;
+  } else if (activeList.length === 0) {
+    invoicesVaultSelectedKey = "";
+  }
+
+  const listBox = document.getElementById("vault-list-container");
+  if (listBox) {
+    if (activeList.length === 0) {
+      const emptyKey = invoicesVaultTab === "gastos" ? "vault_empty_gastos" : "vault_empty_clients";
+      listBox.innerHTML = `<p class="text-xs text-gray-400 italic text-center py-8 px-3">${escapeHtml(t(emptyKey))}</p>`;
+    } else if (invoicesVaultTab === "gastos") {
+      listBox.innerHTML = gastos
+        .map(({ key, rep }) => {
+          const isSel = key === invoicesVaultSelectedKey;
+          const thumb = rep.invoiceScan?.thumbUrl || rep.invoiceScan?.dataUrl || "";
+          const iva = Math.round(Number(rep.amount) || 0) - Math.round((Number(rep.amount) || 0) / 1.1);
+          return `
+            <button type="button" onclick="selectVaultInvoice('${key}')" class="w-full text-left rounded-2xl p-2.5 flex items-center gap-3 border transition-all cursor-pointer ${
+              isSel ? "bg-white border-black shadow-sm ring-1 ring-black" : "bg-white/70 border-gray-200 hover:bg-white hover:border-gray-300"
+            }">
+              <div class="w-11 h-12 rounded-xl bg-amber-50 border border-amber-100 overflow-hidden shrink-0 flex items-center justify-center">
+                ${thumb ? `<img src="${thumb}" alt="Scan" class="w-full h-full object-cover" />` : `<span class="text-base">💸</span>`}
+              </div>
+              <div class="min-w-0 flex-1 space-y-0.5">
+                <div class="flex items-center justify-between gap-2">
+                  <p class="font-bold text-xs text-gray-900 truncate">${escapeHtml(rep.supplierName || rep.description || "Gasto")}</p>
+                  <span class="font-black text-xs text-amber-800 tabular-nums shrink-0">${formatGs(rep.amount)}</span>
+                </div>
+                <p class="text-[10px] text-gray-500 truncate">${escapeHtml(rep.description || "—")}</p>
+                <div class="flex items-center justify-between text-[10px] text-gray-400">
+                  <span>${formatDateFr(rep.date)} ${rep.aiAnalyzed ? "• ✨ IA" : ""}</span>
+                  <span class="text-emerald-700 font-semibold">IVA ${formatGs(iva)}</span>
+                </div>
+              </div>
+            </button>`;
+        })
+        .join("");
+    } else {
+      listBox.innerHTML = clients
+        .map(({ key, rental, bike, date, entry, total }) => {
+          const isSel = key === invoicesVaultSelectedKey;
+          const thumb = entry.invoiceScan?.thumbUrl || entry.invoiceScan?.dataUrl || "";
+          const iva = total - Math.round(total / 1.1);
+          return `
+            <button type="button" onclick="selectVaultInvoice('${key}')" class="w-full text-left rounded-2xl p-2.5 flex items-center gap-3 border transition-all cursor-pointer ${
+              isSel ? "bg-white border-black shadow-sm ring-1 ring-black" : "bg-white/70 border-gray-200 hover:bg-white hover:border-gray-300"
+            }">
+              <div class="w-11 h-12 rounded-xl bg-emerald-50 border border-emerald-100 overflow-hidden shrink-0 flex items-center justify-center">
+                ${thumb ? `<img src="${thumb}" alt="Scan" class="w-full h-full object-cover" />` : `<span class="text-base">🧾</span>`}
+              </div>
+              <div class="min-w-0 flex-1 space-y-0.5">
+                <div class="flex items-center justify-between gap-2">
+                  <p class="font-bold text-xs text-gray-900 truncate">${escapeHtml(rental.clientName || "Cliente")}</p>
+                  <span class="font-black text-xs text-emerald-800 tabular-nums shrink-0">${formatGs(total)}</span>
+                </div>
+                <p class="text-[10px] text-gray-500 truncate">${escapeHtml(bike?.name || "Moto")} ${entry.invoiceNumber ? `• #${escapeHtml(entry.invoiceNumber)}` : ""}</p>
+                <div class="flex items-center justify-between text-[10px] text-gray-400">
+                  <span>${formatDateFr(date)}</span>
+                  <span class="text-gray-600 font-semibold">IVA ${formatGs(iva)}</span>
+                </div>
+              </div>
+            </button>`;
+        })
+        .join("");
+    }
+  }
+
+  renderVaultDetail(gastos, clients);
+}
+
+function selectVaultInvoice(key) {
+  invoicesVaultSelectedKey = key;
+  renderInvoicesVault();
+}
+
+function renderVaultDetail(gastos, clients) {
+  const emptyEl = document.getElementById("vault-detail-empty");
+  const gastoPanel = document.getElementById("vault-gasto-panel");
+  const clientPanel = document.getElementById("vault-client-panel");
+
+  if (!invoicesVaultSelectedKey) {
+    emptyEl?.classList.remove("hidden");
+    gastoPanel?.classList.add("hidden");
+    clientPanel?.classList.add("hidden");
+    return;
+  }
+
+  if (invoicesVaultTab === "gastos") {
+    const item = gastos.find((g) => g.key === invoicesVaultSelectedKey);
+    if (!item) {
+      emptyEl?.classList.remove("hidden");
+      gastoPanel?.classList.add("hidden");
+      clientPanel?.classList.add("hidden");
+      return;
+    }
+    const { rep } = item;
+    emptyEl?.classList.add("hidden");
+    clientPanel?.classList.add("hidden");
+    gastoPanel?.classList.remove("hidden");
+
+    document.getElementById("vault-gasto-id").value = rep.id;
+    document.getElementById("vault-gasto-supplier").value = rep.supplierName || "";
+    document.getElementById("vault-gasto-ruc").value = rep.supplierRuc || "";
+    document.getElementById("vault-gasto-invnum").value = rep.invoiceNumber || "";
+    document.getElementById("vault-gasto-timbrado").value = rep.timbrado || "";
+    document.getElementById("vault-gasto-desc").value = rep.description || "";
+    document.getElementById("vault-gasto-category").value = rep.category || "Repuesto";
+    document.getElementById("vault-gasto-date").value = rep.date || getTodayIso();
+    document.getElementById("vault-gasto-amount").value = Number(rep.amount) || 0;
+    document.getElementById("vault-gasto-method").value = rep.method || "cash";
+    updateVaultLiveIva("gasto");
+
+    const originBadge = document.getElementById("vault-gasto-origin-badge");
+    if (originBadge) {
+      if (rep.aiAnalyzed) {
+        originBadge.textContent = `✨ ${t("vault_ai_badge")}`;
+        originBadge.className = "px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800";
+      } else {
+        originBadge.textContent = t("vault_manual_badge");
+        originBadge.className = "px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600";
+      }
+    }
+
+    const imgEl = document.getElementById("vault-gasto-scan-img");
+    const noScanEl = document.getElementById("vault-gasto-no-scan");
+    const zoomBtn = document.getElementById("vault-gasto-zoom-btn");
+    const expectedKey = item.key;
+
+    if (rep.invoiceScan) {
+      const thumb = rep.invoiceScan.thumbUrl || rep.invoiceScan.dataUrl || "";
+      if (thumb) {
+        imgEl.src = thumb;
+        imgEl.classList.remove("hidden");
+        noScanEl.classList.add("hidden");
+      } else {
+        imgEl.classList.add("hidden");
+        noScanEl.classList.remove("hidden");
+      }
+      zoomBtn.disabled = false;
+      zoomBtn.classList.remove("opacity-40");
+      resolveFileDataUrl(rep.invoiceScan).then((fullUrl) => {
+        if (fullUrl && invoicesVaultSelectedKey === expectedKey) {
+          imgEl.src = fullUrl;
+          imgEl.classList.remove("hidden");
+          noScanEl.classList.add("hidden");
+        }
+      });
+    } else {
+      imgEl.classList.add("hidden");
+      imgEl.src = "";
+      noScanEl.classList.remove("hidden");
+      zoomBtn.disabled = true;
+      zoomBtn.classList.add("opacity-40");
+    }
+    return;
+  }
+
+  // Client Invoice Detail
+  const item = clients.find((c) => c.key === invoicesVaultSelectedKey);
+  if (!item) {
+    emptyEl?.classList.remove("hidden");
+    gastoPanel?.classList.add("hidden");
+    clientPanel?.classList.add("hidden");
+    return;
+  }
+  const { rental, bike, date, entry, total } = item;
+  emptyEl?.classList.add("hidden");
+  gastoPanel?.classList.add("hidden");
+  clientPanel?.classList.remove("hidden");
+
+  document.getElementById("vault-client-rental-id").value = rental.id;
+  document.getElementById("vault-client-date").value = date;
+  document.getElementById("vault-client-meta-name").textContent = `${rental.clientName || "—"} (C.I. ${rental.clientCi || "—"})`;
+  document.getElementById("vault-client-meta-sub").textContent = `${bike?.name || "Moto"} (${bike?.plate || "—"}) • ${formatDateFr(date)}`;
+  document.getElementById("vault-client-invnum").value = entry.invoiceNumber || "";
+  document.getElementById("vault-client-amount").value = total;
+  document.getElementById("vault-client-method").value = entry.method === "transferencia" ? "transferencia" : "cash";
+  updateVaultLiveIva("client");
+
+  const receiptNo = entry.invoiceNumber || `GL-${date.replace(/-/g, "")}-${rental.id.slice(-4).toUpperCase()}`;
+  document.getElementById("vault-client-card-ref").textContent = receiptNo;
+  document.getElementById("vault-client-card-total").textContent = formatGs(total);
+  document.getElementById("vault-client-card-name").textContent = rental.clientName || "—";
+  document.getElementById("vault-client-card-ci").textContent = rental.clientCi || "—";
+  document.getElementById("vault-client-card-bike").textContent = bike?.name || "Moto";
+  document.getElementById("vault-client-card-date").textContent = formatDateFr(date);
+
+  const originBadge = document.getElementById("vault-client-origin-badge");
+  if (originBadge) {
+    if (entry.aiAnalyzed) {
+      originBadge.textContent = `✨ ${t("vault_ai_badge")}`;
+      originBadge.className = "px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800";
+    } else {
+      originBadge.textContent = t("vault_manual_badge");
+      originBadge.className = "px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600";
+    }
+  }
+
+  const cImg = document.getElementById("vault-client-scan-img");
+  const cCard = document.getElementById("vault-client-receipt-card");
+  const cZoom = document.getElementById("vault-client-zoom-btn");
+  const expectedKey = item.key;
+
+  if (entry.invoiceScan) {
+    const thumb = entry.invoiceScan.thumbUrl || entry.invoiceScan.dataUrl || "";
+    if (thumb) {
+      cImg.src = thumb;
+      cImg.classList.remove("hidden");
+      cCard.classList.add("hidden");
+    }
+    cZoom.classList.remove("hidden");
+    resolveFileDataUrl(entry.invoiceScan).then((fullUrl) => {
+      if (fullUrl && invoicesVaultSelectedKey === expectedKey) {
+        cImg.src = fullUrl;
+        cImg.classList.remove("hidden");
+        cCard.classList.add("hidden");
+      }
+    });
+  } else {
+    cImg.classList.add("hidden");
+    cImg.src = "";
+    cCard.classList.remove("hidden");
+    cZoom.classList.add("hidden");
+  }
+}
+
+function updateVaultLiveIva(kind) {
+  const inputId = kind === "gasto" ? "vault-gasto-amount" : "vault-client-amount";
+  const gravId = kind === "gasto" ? "vault-gasto-gravada" : "vault-client-gravada";
+  const ivaId = kind === "gasto" ? "vault-gasto-iva10" : "vault-client-iva10";
+  const total = Math.max(0, Math.round(Number(document.getElementById(inputId)?.value) || 0));
+  const gravada = Math.round(total / 1.1);
+  const iva = total - gravada;
+  const elG = document.getElementById(gravId);
+  const elI = document.getElementById(ivaId);
+  if (elG) elG.textContent = formatGs(gravada);
+  if (elI) elI.textContent = formatGs(iva);
+}
+
+function showVaultSavedToast() {
+  const toast = document.getElementById("vault-saved-toast");
+  if (!toast) return;
+  toast.classList.remove("hidden");
+  clearTimeout(vaultToastTimer);
+  vaultToastTimer = setTimeout(() => toast.classList.add("hidden"), 2500);
+}
+
+function saveVaultGastoEdits(e) {
+  e.preventDefault();
+  const id = document.getElementById("vault-gasto-id").value;
+  const rep = erpState.repuestos.find((r) => r.id === id);
+  if (!rep) return;
+
+  rep.supplierName = document.getElementById("vault-gasto-supplier").value.trim();
+  rep.supplierRuc = document.getElementById("vault-gasto-ruc").value.trim();
+  rep.invoiceNumber = document.getElementById("vault-gasto-invnum").value.trim();
+  rep.timbrado = document.getElementById("vault-gasto-timbrado").value.trim();
+  rep.description = document.getElementById("vault-gasto-desc").value.trim();
+  rep.category = document.getElementById("vault-gasto-category").value || "Repuesto";
+  rep.date = document.getElementById("vault-gasto-date").value || rep.date;
+  rep.amount = Number(document.getElementById("vault-gasto-amount").value) || 0;
+  rep.method = document.getElementById("vault-gasto-method").value || "cash";
+  rep.aiCorrected = true;
+
+  saveState();
+  showVaultSavedToast();
+}
+
+function deleteSelectedVaultGasto() {
+  const id = document.getElementById("vault-gasto-id").value;
+  if (!id) return;
+  if (!confirm(t("vault_confirm_del_gasto"))) return;
+  const target = erpState.repuestos.find((r) => r.id === id);
+  if (target?.invoiceScan?.cloudFileId) {
+    deleteFileFromCloud(target.invoiceScan.cloudFileId);
+  }
+  erpState.repuestos = erpState.repuestos.filter((r) => r.id !== id);
+  invoicesVaultSelectedKey = "";
+  saveState();
+}
+
+function zoomSelectedVaultGastoScan() {
+  const id = document.getElementById("vault-gasto-id").value;
+  if (id) viewRepuestoInvoiceScan(id);
+}
+
+function replaceSelectedVaultGastoScan() {
+  const id = document.getElementById("vault-gasto-id").value;
+  if (id) attachScanToExistingRepuesto(id);
+}
+
+function saveVaultClientEdits(e) {
+  e.preventDefault();
+  const rentalId = document.getElementById("vault-client-rental-id").value;
+  const dateStr = document.getElementById("vault-client-date").value;
+  const rental = erpState.rentals.find((r) => r.id === rentalId);
+  const entry = rental?.payments?.[dateStr];
+  if (!entry) return;
+
+  entry.invoiceNumber = document.getElementById("vault-client-invnum").value.trim();
+  entry.amount = Number(document.getElementById("vault-client-amount").value) || DAILY_RATE;
+  entry.method = document.getElementById("vault-client-method").value || "cash";
+  entry.updatedAt = Date.now();
+
+  saveState();
+  showVaultSavedToast();
+}
+
+function deleteSelectedVaultClientInvoice() {
+  const rentalId = document.getElementById("vault-client-rental-id").value;
+  const dateStr = document.getElementById("vault-client-date").value;
+  const rental = erpState.rentals.find((r) => r.id === rentalId);
+  const entry = rental?.payments?.[dateStr];
+  if (!entry) return;
+  if (!confirm(t("vault_confirm_del_client"))) return;
+
+  if (entry.invoiceScan?.cloudFileId) {
+    deleteFileFromCloud(entry.invoiceScan.cloudFileId);
+  }
+  const inPeriod = dateStr >= rental.startDate && (!rental.endDate || dateStr <= rental.endDate);
+  if (inPeriod) {
+    rental.payments[dateStr] = {
+      status: "unpaid",
+      method: null,
+      amount: DAILY_RATE,
+      updatedAt: Date.now()
+    };
+  } else {
+    delete rental.payments[dateStr];
+  }
+  invoicesVaultSelectedKey = "";
+  saveState();
+}
+
+function printSelectedVaultClientReceipt() {
+  const rentalId = document.getElementById("vault-client-rental-id").value;
+  const dateStr = document.getElementById("vault-client-date").value;
+  if (rentalId && dateStr) printDailyReceipt(rentalId, dateStr);
+}
+
+function scanSelectedVaultClientInvoice() {
+  const rentalId = document.getElementById("vault-client-rental-id").value;
+  const dateStr = document.getElementById("vault-client-date").value;
+  const rental = erpState.rentals.find((r) => r.id === rentalId);
+  const entry = rental?.payments?.[dateStr];
+  if (!entry) return;
+
+  openCameraScanner({
+    kind: "invoice",
+    docType: "Factura Cliente",
+    autoOcr: true,
+    onComplete: ({ fileRecord, ocrResult }) => {
+      entry.invoiceScan = fileRecord;
+      if (ocrResult?.ok && ocrResult.extracted) {
+        entry.aiAnalyzed = true;
+        if (ocrResult.extracted.invoiceNumber) {
+          entry.invoiceNumber = ocrResult.extracted.invoiceNumber;
+        }
+      }
+      entry.updatedAt = Date.now();
+      saveState();
+    }
+  });
+}
+
+async function zoomSelectedVaultClientScan() {
+  const rentalId = document.getElementById("vault-client-rental-id").value;
+  const dateStr = document.getElementById("vault-client-date").value;
+  const rental = erpState.rentals.find((r) => r.id === rentalId);
+  const entry = rental?.payments?.[dateStr];
+  if (!entry?.invoiceScan) return;
+  const full = await resolveFileDataUrl(entry.invoiceScan);
+  await showDataUrlInViewer(
+    `${t("lbl_invoice_scan")} — ${rental.clientName || ""} (${formatDateFr(dateStr)})`,
+    entry.invoiceScan.mimeType,
+    entry.invoiceScan.name || "factura_cliente.jpg",
+    full
+  );
 }
 
 function downloadCsvFile(filename, rows) {
@@ -2737,10 +3313,11 @@ function exportDnitSalesCsv() {
   const ym = document.getElementById("dnit-month-picker")?.value || getCurrentYm();
   const data = getDnitMonthData(ym);
   const rows = [
-    ["TIPO_REGISTRO", "FECHA", "TIPO_ID", "NRO_ID", "RAZON_SOCIAL", "CONCEPTO", "CONDICION", "MEDIO_PAGO", "GRAVADA_10_PYG", "IVA_10_PYG", "TOTAL_PYG", "IMPUTA_IVA"],
+    ["TIPO_REGISTRO", "FECHA", "NRO_FACTURA", "TIPO_ID", "NRO_ID", "RAZON_SOCIAL", "CONCEPTO", "CONDICION", "MEDIO_PAGO", "GRAVADA_10_PYG", "IVA_10_PYG", "TOTAL_PYG", "IMPUTA_IVA"],
     ...data.sales.map((s) => [
       "1",
       formatDateFr(s.date),
+      s.invoiceNumber || "",
       "CI",
       s.clientCi,
       s.clientName,
@@ -2752,7 +3329,7 @@ function exportDnitSalesCsv() {
       s.total,
       "S"
     ]),
-    ["TOTAL", ym, "", "", "", "", "", "", data.totalSalesGravada, data.ivaDebito, data.totalSales, ""]
+    ["TOTAL", ym, "", "", "", "", "", "", "", data.totalSalesGravada, data.ivaDebito, data.totalSales, ""]
   ];
   downloadCsvFile(`GLMOTORS_DNIT_RG90_VENTAS_${ym}.csv`, rows);
 }
@@ -3592,6 +4169,7 @@ function openRepuestoInvoiceCamera() {
       pendingRepuestoScan = fileRecord;
       renderRepuestoScanPreview();
       if (ocrResult?.ok) {
+        pendingRepuestoAiAnalyzed = true;
         applyInvoiceOcrToForm(ocrResult.extracted);
         setRepuestoOcrBanner("ok", t("cam_ocr_done"));
       } else if (ocrResult?.reason === "not_configured") {
@@ -3619,6 +4197,7 @@ function attachScanToExistingRepuesto(repId) {
     onComplete: ({ fileRecord, ocrResult }) => {
       rep.invoiceScan = fileRecord;
       if (ocrResult?.ok && ocrResult.extracted) {
+        rep.aiAnalyzed = true;
         const ext = ocrResult.extracted;
         if (!rep.supplierName && ext.supplierName) rep.supplierName = ext.supplierName;
         if (!rep.supplierRuc && ext.supplierRuc) rep.supplierRuc = ext.supplierRuc;
